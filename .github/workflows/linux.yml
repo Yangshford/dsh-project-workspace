@@ -1,0 +1,32 @@
+name: DSH NEXT Linux
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check source and build
+        run: |
+          npm install --ignore-scripts --no-save --no-package-lock playwright-core@1.56.1
+          npm test
+          npm run build
+          git diff --exit-code client.js
+      - name: Test the Linux x64 release with its embedded DSH host
+        run: |
+          release="$RUNNER_TEMP/desktop.tar.gz"
+          curl -fLSs --retry 3 https://github.com/anywhere-labs/dsh-desktop/releases/download/v2.0.27-next/DSH-NEXT-2.0.27-next-linux-x64.tar.gz -o "$release"
+          echo "50724111887d3e9038c7a8eec6a362934f8257a2367bf1ca98ba786a72280585  $release" | sha256sum -c
+          mkdir "$RUNNER_TEMP/desktop"
+          tar xzf "$release" -C "$RUNNER_TEMP/desktop"
+          binary=$(find "$RUNNER_TEMP/desktop" -name dsh-desktop-next -type f -print -quit)
+          test -x "$binary"
+          entry="$(dirname "$binary")/resources/app.asar/lib/desktop-cli.js"
+          node test/smoke.cjs env ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals "$entry"
