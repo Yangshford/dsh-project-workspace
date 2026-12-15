@@ -82,23 +82,30 @@ window.__ModuleLoader__.load({
 
       function browse(directory) {
         run(async () => {
-          const result = await api.list(directory)
-          setListing(result)
+          try {
+            setListing(await api.list(directory))
+          } catch (e) {
+            if (directory || e.rpcError?.code !== 'directory-picker/unavailable') throw e
+            const picked = await api.pick()
+            if (picked) await registerFolder(picked)
+          }
         })
+      }
+
+      async function registerFolder(picked) {
+        const workspace = await api.create(picked)
+        const id = workspace.workspaceId
+        if (occupied.has(id)) throw new Error('此目录已归入其他项目')
+        if (!draft.folders.includes(id)) toggle(id)
+        setExtra(prev => [...prev, workspace])
+        setPath('')
+        setListing(null)
+        if (!draft.name.trim()) update({ name: workspace.title })
       }
 
       function addFolder(picked = path.trim()) {
         if (!picked) return browse()
-        run(async () => {
-          const workspace = await api.create(picked)
-          const id = workspace.workspaceId
-          if (occupied.has(id)) throw new Error('此目录已归入其他项目')
-          if (!draft.folders.includes(id)) toggle(id)
-          setExtra(prev => [...prev, workspace])
-          setPath('')
-          setListing(null)
-          if (!draft.name.trim()) update({ name: workspace.title })
-        })
+        run(() => registerFolder(picked))
       }
 
       const submit = archived => run(async () => {
@@ -383,6 +390,7 @@ window.__ModuleLoader__.load({
           start: id => ctx.uiWorkspace.startSession(id),
           open: id => ctx.uiWorkspace.openSession(id),
           list: directory => ctx.uiWorkspace.listDirectory(directory, AbortSignal.timeout(15000)),
+          pick: () => window.__DSH_DIRECTORY_PICKER__?.pick?.() ?? ctx.uiWorkspace.pickDirectory(),
           create: path => ctx.workspaces.create({ path }),
         }
         function Entry({ wide, useWorkspaces, useSessions }) {
