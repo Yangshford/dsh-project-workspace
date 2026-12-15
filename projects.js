@@ -6,6 +6,15 @@ function check(condition, message = '无效的项目设置') {
   if (!condition) throw new Error(message)
 }
 
+function modelRoute(value) {
+  if (value == null) return null
+  const { provider, model, reasoningEffort } = value
+  for (const id of [provider, model, ...(reasoningEffort == null ? [] : [reasoningEffort])]) {
+    check(typeof id === 'string' && id.trim() && id.length <= 256, '请选择有效的模型')
+  }
+  return { provider, model, ...(reasoningEffort ? { reasoningEffort } : {}) }
+}
+
 function readProject(input) {
   const { id, name, icon, color, pinned, shared, folders, primary, archived } = input
   check(typeof id === 'string' && id.length <= 64 && id)
@@ -16,7 +25,7 @@ function readProject(input) {
   check(Array.isArray(folders) && folders.length > 0 && folders.length <= 64, '每个项目需要 1 到 64 个文件夹')
   check(folders.every(folder => typeof folder === 'string' && folder.length <= 128 && folder))
   check(new Set(folders).size === folders.length && folders.includes(primary), '请选择有效的主目录')
-  return { id, name: name.trim(), icon, color, pinned, shared, folders, primary, archived }
+  return { id, name: name.trim(), icon, color, pinned, shared, folders, primary, archived, model: modelRoute(input.model) }
 }
 
 function readState(state) {
@@ -25,7 +34,12 @@ function readState(state) {
   check(new Set(projects.map(p => p.id)).size === projects.length)
   const active = projects.filter(p => !p.archived).flatMap(p => p.folders)
   check(new Set(active).size === active.length, '同一工作区只能加入一个启用中的项目')
-  return { revision: state.revision, projects }
+  const { enabled = true, hidden = [], workspaceModels = {} } = state
+  check(typeof enabled === 'boolean' && Array.isArray(hidden) && hidden.every(id => typeof id === 'string'))
+  return {
+    revision: state.revision, projects, enabled, hidden: [...new Set(hidden)],
+    workspaceModels: Object.fromEntries(Object.entries(workspaceModels).map(([id, route]) => [id, modelRoute(route)])),
+  }
 }
 
 export const spec = {
@@ -33,7 +47,7 @@ export const spec = {
   version: 1,
   tables: {},
   global: {
-    initial: { revision: 0, projects: [] },
+    initial: readState({ revision: 0, projects: [] }),
     schema: {
       parse: readState,
       safeParse(value) {
@@ -57,6 +71,24 @@ export function available(workspace) {
 
 export function updatedState(state, request, registry) {
   check(request.revision === state.revision, '其他窗口已修改项目，请重新打开编辑器')
+  const next = { ...state, revision: state.revision + 1 }
+  if (request.action === 'enabled') return readState({ ...next, enabled: request.enabled })
+  if (request.action === 'workspaceModel') {
+    check(registry.get(request.id), '工作区已失效')
+    const entries = Object.entries(state.workspaceModels ?? {}).filter(([id]) => id !== request.id)
+    if (request.model) entries.push([request.id, request.model])
+    return readState({ ...next, workspaceModels: Object.fromEntries(entries) })
+  }
+  if (request.action === 'move') {
+    const { id, pinned, beforeId } = request
+    const project = state.projects.find(p => p.id === id && !p.archived)
+    check(project && typeof pinned === 'boolean')
+    const projects = state.projects.filter(p => p !== project)
+    const index = beforeId ? projects.findIndex(p => p.id === beforeId && !p.archived && p.pinned === pinned) : projects.length
+    check(index >= 0)
+    projects.splice(index, 0, { ...project, pinned })
+    return readState({ ...next, projects })
+  }
   const existing = state.projects.find(p => p.id === request.project.id)
   if (request.project.id != null) check(existing, '找不到这个项目')
   const project = readProject({ ...request.project, id: existing?.id ?? randomUUID() })
@@ -68,7 +100,7 @@ export function updatedState(state, request, registry) {
     }
   }
   return readState({
-    revision: state.revision + 1,
+    ...next, hidden: (request.hidden ?? state.hidden ?? []).filter(id => !project.folders.includes(id)),
     projects: existing ? state.projects.map(p => p === existing ? project : p) : [...state.projects, project],
   })
 }
@@ -78,6 +110,7 @@ export function bindProjects(ctx, state) {
   const live = new Map()
 
   function resolve(workspaceId) {
+    if (state().enabled === false) return
     const project = state().projects.find(p => !p.archived && p.folders.includes(workspaceId))
     if (!project) return
     const folders = project.folders.map(id => registry.get(id)).filter(available)
@@ -98,7 +131,7 @@ export function bindProjects(ctx, state) {
     const owner = registry.list().find(w => w.path === cwd && w.sessionIds.includes(session.id))
     if (!available(owner) || registry.archivedSessionIds.includes(session.id)) return
     const project = resolve(owner.id)
-    if (!project?.shared || !project.root) return
+    if (!project?.shared) return
     try {
       for (const path of project.paths) {
         if (path === cwd || path === parse(path).root) continue
@@ -115,7 +148,18 @@ export function bindProjects(ctx, state) {
   }
 
   ctx.provide('projectWorkspace', { resolve })
-  ctx.on('agent/created', ({ agent }) => { sync(agent.session) })
+  ctx.on('agent/created', ({ agent, source }) => {
+    const session = agent.session
+    sync(session)
+    if (source !== 'startup' || session.header.origin || session.header.parentSession ||
+        ctx.workingDirectory.host(session) || session.inheritedEventCount ||
+        session.snapshotEvents().some(e => ['request/header', 'model/selection', 'message/user', 'user/message'].includes(e.type))) return
+    // New sessions may not yet be attached to their workspace at this point.
+    const workspace = registry.list().find(w => w.path === session.header.cwd)
+    if (!available(workspace)) return
+    const route = state().workspaceModels?.[workspace.id] ?? resolve(workspace.id)?.model
+    if (route) agent.model.select(route)
+  })
   ctx.on('working-directory/access', async ({ agent }, next) => {
     const directory = await next()
     if (ctx.workingDirectory.get(agent.session) === directory) sync(agent.session)

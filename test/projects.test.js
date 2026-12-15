@@ -43,6 +43,7 @@ async function host() {
   }
   await apply(ctx)
   return {
+    update: patch => rpc('save', { revision: state.revision, ...patch }, new AbortController().signal, owner),
     events, workspaces, ctx, roots: session => [...(roots.get(session) || [])],
     save: (input, revision = state.revision, peer = owner) =>
       rpc('save', { project: input, revision }, new AbortController().signal, peer),
@@ -97,4 +98,51 @@ test('A live grant follows native membership, sharing, session disposal and proj
   await h.save({ ...saved, archived: true })
   assert.deepEqual(h.roots(other.session), [])
   assert.equal(h.ctx.projectWorkspace.resolve('a'), undefined)
+})
+
+test('Legacy storage, candidate hiding, project sorting, and default routes survive edits', async () => {
+  const workspaces = registry()
+  const legacy = { revision: 7, projects: [{ ...project, id: 'old', folders: ['a'] }] }
+  let state = spec.global.schema.parse(legacy)
+  assert.equal(state.enabled, true)
+  const edit = patch => { state = updatedState(state, { revision: state.revision, ...patch }, workspaces) }
+  edit({ project: { ...project, name: 'Notes', primary: 'b', folders: ['b'] }, hidden: ['a'] })
+  const notes = state.projects[1].id
+  edit({ action: 'move', id: notes, pinned: false, beforeId: 'old' })
+  assert.deepEqual(state.projects.map(p => p.id), [notes, 'old'])
+  edit({ action: 'move', id: notes, pinned: true })
+  assert.equal(state.projects[1].pinned, true)
+  edit({ action: 'workspaceModel', id: 'b', model: { provider: 'plan', model: 'chat', secret: 'ignored' } })
+  edit({ action: 'enabled', enabled: false })
+  assert.deepEqual(state.workspaceModels.b, { provider: 'plan', model: 'chat' })
+  assert.deepEqual(state.hidden, ['a'])
+  assert.throws(() => edit({ action: 'workspaceModel', id: 'a', model: { provider: 'invalid' } }))
+  assert.throws(() => edit({ action: 'move', id: notes, pinned: true, beforeId: 'missing' }))
+})
+
+test('New session models respect existing selections, workspace overrides, and the project switch', async () => {
+  const h = await host()
+  const direct = { provider: 'direct', model: 'chat', reasoningEffort: 'high' }
+  const plan = { provider: 'plan', model: 'flash' }
+  await h.save({ ...project, model: direct })
+  const create = (w, events = [], source = 'startup') => {
+    let selected
+    const session = { id: w.sessionIds[0], cwd: w.path, header: { cwd: w.path }, snapshotEvents: () => events }
+    const agent = { session, model: { select: route => { selected = route } } }
+    h.events['agent/created']({ agent, source })
+    return { session, selected }
+  }
+  const one = create(first)
+  assert.deepEqual(one.selected, direct)
+  assert.deepEqual(h.roots(one.session), [second.path])
+  assert.equal(create(first, [{ type: 'model/selection' }]).selected, undefined)
+  assert.equal(create(first, [], 'resume').selected, undefined)
+  await h.update({ action: 'workspaceModel', id: second.id, model: plan })
+  assert.deepEqual(create(second).selected, plan)
+  await h.update({ action: 'enabled', enabled: false })
+  assert.equal(create(first).selected, undefined)
+  assert.deepEqual(create(second).selected, plan)
+  assert.deepEqual(h.roots(one.session), [])
+  await h.update({ action: 'enabled', enabled: true })
+  assert.deepEqual(h.roots(one.session), [second.path])
 })

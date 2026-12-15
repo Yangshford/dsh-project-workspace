@@ -1,11 +1,15 @@
 // Loaded only in the smoke test's throwaway profile.
-exports.inject = ['workspaceRegistry', 'agents', 'sandboxPolicy', 'projectWorkspace']
+exports.inject = ['workspaceRegistry', 'agents', 'sandboxPolicy', 'projectWorkspace', 'sessions', 'sessionData']
 exports.apply = ctx => {
-  let previous
+  let previous, started
   ctx.effect(() => {
     const timer = setInterval(() => {
       const policies = []
       for (const workspace of ctx.workspaceRegistry.list()) {
+        if (!started && workspace.path.endsWith('/desktop') && workspace.sessionIds.length) {
+          started = true
+          seedExamples(ctx, workspace).catch(e => console.error('FIXTURE_ERROR', e))
+        }
         for (const id of workspace.sessionIds) {
           const agent = ctx.agents.get(id)
           if (!agent) continue
@@ -19,4 +23,28 @@ exports.apply = ctx => {
     }, 150)
     return () => clearInterval(timer)
   })
+}
+
+async function seedExamples(ctx, workspace) {
+  const titles = ['整理接口文档', '侧栏交互细节', '统一设计变量', '修复构建缓存', '下周迭代清单']
+  for (let i = 0; i < 28; i++) {
+    const id = 'session-' + require('node:crypto').randomUUID()
+    const time = Date.now() - (i + 1) * 60000
+    const title = titles[i] || '验收记录 ' + i
+    const seed = [
+      ['turn/start', { turn: 1 }],
+      ['step/start', { turn: 1, step: 1 }],
+      ['user/message', { id: id + ':1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: title }] }],
+      ['step/end', { turn: 1, step: 1 }],
+      ['turn/end', { turn: 1, reason: { kind: 'completed' } }],
+      ['session/title', { title, messageSeqs: [], source: { kind: 'user' } }],
+    ].map(([type, data], seq) => ({ type, data, seq, time, ...(seq === 2 ? { surfaceOp: 'append' } : {}) }))
+    const data = await ctx.sessionData.create(id, { cwd: workspace.path, createdAt: time }, { seed })
+    try {
+      ctx.sessions.prepare(data, { mode: 'create' })
+      await data.flush()
+    } finally { await data.close() }
+    await workspace.attachSession(id)
+  }
+  console.log('TEST_FIXTURES_READY')
 }

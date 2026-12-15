@@ -1,6 +1,6 @@
 {
-  "name": "dsh-project-workspace",
-  "version": "0.1.0",
+  "name": "@yangshford/dsh-project-workspace",
+  "version": "0.2.0",
   "description": "Group local DeepSeek Harness workspaces into projects with a primary folder, icons and per-session sandbox roots.",
   "type": "module",
   "main": "./index.js",
@@ -11,7 +11,7 @@
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
   },
-  "files": ["index.js", "projects.js", "client.js", "icon.svg", "locale", "cordis.patch.yml"],
+  "files": ["index.js", "projects.js", "sessions.js", "client.js", "icon.svg", "locale", "cordis.patch.yml"],
   "engines": { "dsh": ">=0.3.0-rc.1 <0.4.0", "node": ">=22" },
   "scripts": { "build": "node build.cjs", "test": "node --test test/*.test.js" },
   "devDependencies": { "typescript": "6.0.3" },
