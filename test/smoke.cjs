@@ -14,9 +14,9 @@ async function smoke() {
   execFileSync(cli[0], [...cli.slice(1), 'web', '--dump-config'], { env, cwd: root })
   const modules = join(root, 'profiles/web/node_modules')
   mkdirSync(modules, { recursive: true })
-  mkdirSync(join(modules, '@yangshford'))
+  mkdirSync(join(modules, '@yangyuchen'))
   const standalone = !!process.env.MANAGER_ONLY
-  if (!standalone) symlinkSync(resolve('.'), join(modules, '@yangshford/dsh-project-workspace'), 'dir')
+  if (!standalone) symlinkSync(resolve('.'), join(modules, '@yangyuchen/dsh-project-workspace'), 'dir')
   const manager = process.env.SESSION_MANAGER
   if (standalone) assert.ok(manager, 'Set SESSION_MANAGER to the plugin directory')
   if (manager) symlinkSync(resolve(manager), join(modules, 'dsh-session-management'), 'dir')

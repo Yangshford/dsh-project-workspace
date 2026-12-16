@@ -1,7 +1,7 @@
 // Generated from src/client.jsx and src/style.css by node build.cjs
 "use strict";
 window.__ModuleLoader__.load({
-    id: '@yangshford/dsh-project-workspace',
+    id: '@yangyuchen/dsh-project-workspace',
     factory(require) {
         const React = require('react');
         const { createPortal } = require('react-dom');

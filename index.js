@@ -1,6 +1,6 @@
 import { available, bindProjects, spec, updatedState } from './projects.js'
 
-export const name = '@yangshford/dsh-project-workspace'
+export const name = '@yangyuchen/dsh-project-workspace'
 export const inject = ['workspaceRegistry', 'storageDomain', 'connection', 'sandboxPolicy', 'workingDirectory']
 
 export async function apply(ctx) {

@@ -6,8 +6,7 @@
 
 ## 安装
 
-从 0.2.0 开始，包名为 `@yangshford/dsh-project-workspace`。从 0.1 升级时先停用旧包 `dsh-project-workspace`，避免两个版本同时注册相同服务。继续使用原来的 DSH 配置目录，插件会读取原有项目、置顶状态、主目录和共享设置。
-
+1.0.0 的包名为 `@yangyuchen/dsh-project-workspace`。从 0.1 或 0.2 升级时，请先停用旧版项目工作区插件，避免重复注册服务。沿用原来的 DSH 配置目录即可保留项目、置顶状态、主目录和共享设置。
 
 目标环境为 Agents Anywhere 的 [DSH NEXT 2.0.27-next](https://github.com/anywhere-labs/dsh-desktop/releases/tag/v2.0.27-next)（Linux x64）和 DSH 0.3.0-rc.1 / rc.2 的桌面或 Web 界面。插件使用宿主提供的 React 和 DSH 服务，仓库包含构建好的客户端。
 
