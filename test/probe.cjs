@@ -1,7 +1,20 @@
 // Loaded only in the smoke test's throwaway profile.
-exports.inject = ['workspaceRegistry', 'agents', 'sandboxPolicy', 'projectWorkspace', 'sessions', 'sessionData']
+exports.inject = ['workspaceRegistry', 'agents', 'sandboxPolicy', 'sessions', 'sessionData']
 exports.apply = ctx => {
   let previous, started
+  if (process.env.MANAGER_ONLY) {
+    started = true
+    const fs = require('node:fs')
+    const join = require('node:path').join
+    const root = process.env.DSH_HOME
+    const create = async name => {
+      const path = join(root, name)
+      fs.mkdirSync(path)
+      return ctx.workspaceRegistry.create(path)
+    }
+    Promise.all([create('desktop'),create('services')]).then(([w])=>seedExamples(ctx,w))
+      .catch(error=>console.error('FIXTURE_ERROR',error))
+  }
   ctx.effect(() => {
     const timer = setInterval(() => {
       const policies = []

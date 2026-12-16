@@ -1,8 +1,7 @@
-import { sessionActions } from './sessions.js'
 import { available, bindProjects, spec, updatedState } from './projects.js'
 
 export const name = '@yangshford/dsh-project-workspace'
-export const inject = ['workspaceRegistry', 'storageDomain', 'connection', 'sandboxPolicy', 'workingDirectory', 'sessions', 'sessionPersistence', 'sessionData']
+export const inject = ['workspaceRegistry', 'storageDomain', 'connection', 'sandboxPolicy', 'workingDirectory']
 
 export async function apply(ctx) {
   const domain = await ctx.storageDomain.open(spec)
@@ -13,8 +12,6 @@ export async function apply(ctx) {
   })
   const state = () => domain.global.get()
   const refresh = bindProjects(ctx, state)
-
-  const act = sessionActions(ctx)
 
   function snapshot() {
     const used = new Set(state().projects.filter(p => !p.archived).flatMap(p => p.folders))
@@ -28,14 +25,6 @@ export async function apply(ctx) {
     }
     try {
       signal.throwIfAborted()
-      if (method === 'session') {
-        const operation = pending.then(() => {
-          signal.throwIfAborted()
-          return act(payload)
-        })
-        pending = operation.catch(() => {})
-        return { ok: true, value: await operation }
-      }
       if (method === 'save') {
         const operation = pending.then(async () => {
           signal.throwIfAborted()

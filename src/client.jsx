@@ -31,6 +31,8 @@ window.__ModuleLoader__.load({
       expand: 'm6 9 6-5 6 5M6 15l6 5 6-5',
       group: 'M3 4h6v5H3zM6 9v9h6m-6-5h6m2-2h7v4h-7zm0 6h7v4h-7z',
       archive: 'M2 4h20v5H2zm2 5v11h16V9m-11 4h6',
+      remove: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+      manage: 'M3 5l2 2 3-4M11 5h10M3 12l2 2 3-4m3 2h10M3 19l2 2 3-4m3 2h10',
     }
     const icons = ['folder','cube','code','layers','star','book','terminal','chart','heart','globe','briefcase','spark']
     const labels = ['文件夹','立方体','代码','图层','星星','书本','终端','图表','爱心','地球','公文包','星光']
@@ -59,6 +61,7 @@ window.__ModuleLoader__.load({
 
     function Editor({ initial, data, workspaces, close, save, api }) {
       const dialog = useRef()
+      const restoring = initial.archived
       const [draft, set] = useState(initial)
       const [path, setPath] = useState('')
       const [error, setError] = useState('')
@@ -126,7 +129,7 @@ window.__ModuleLoader__.load({
         onCancel={e => { e.preventDefault(); if (!busy) close() }}>
         <form onSubmit={e => { e.preventDefault(); if (!busy) submit(false) }}>
           <header>
-            <h2 id="pw-title">{draft.id ? '编辑项目' : '新建项目'}</h2>
+            <h2 id="pw-title">{restoring ? '恢复项目' : draft.id ? '编辑项目' : '新建项目'}</h2>
             <Action label="关闭" icon="close" onClick={close} disabled={busy}/>
           </header>
           <fieldset disabled={busy}>
@@ -218,12 +221,12 @@ window.__ModuleLoader__.load({
           </fieldset>
           {error && <div className="pw-error" role="alert">{error}</div>}
           <footer>
-            {draft.id && <button className="pw-link" type="button" disabled={busy}
+            {draft.id && !restoring && <button className="pw-link" type="button" disabled={busy}
               onClick={() => submit(true)}><Icon name="archive"/>归档项目</button>}
             <span className="pw-fill"/>
             <button className="pw-btn" type="button" disabled={busy} onClick={close}>取消</button>
             <button className="pw-btn accent" disabled={busy || !!listing || !draft.name.trim() || !draft.folders.length || !!path.trim()}>
-              {draft.id ? '保存更改' : '创建项目'}
+              {restoring ? '确认恢复' : draft.id ? '保存更改' : '创建项目'}
             </button>
           </footer>
         </form>
@@ -281,18 +284,16 @@ window.__ModuleLoader__.load({
       return [value, set]
     }
 
-    function Tree({ api, sessions, workspaces, data, statuses, bindScrollerRef }) {
+    function Tree({ api, manager, sessions, workspaces, data, statuses, bindScrollerRef }) {
       const [filter, setFilter] = useState(null)
       const [levels, setLevels] = usePreference('levels', {})
       const [grouped, group] = usePreference('grouped', false)
-      const [archive, setArchive] = useState(false)
       const drag = useRef()
       const query = filter?.trim().toLowerCase() || ''
       const matches = text => text.toLowerCase().includes(query)
       const level = key => query ? 2 : levels[key] || 0
       const setLevel = (key, value) => setLevels(prev => ({ ...prev, [key]: value }))
       const projects = data.projects.filter(p => !p.archived)
-      const archived = data.projects.filter(p => p.archived)
       const folders = new Map(workspaces.items.map(w => [w.workspaceId, w]))
       const assigned = new Set(projects.flatMap(p => p.folders))
       const loose = workspaces.items.filter(w => !assigned.has(w.workspaceId))
@@ -342,6 +343,37 @@ window.__ModuleLoader__.load({
           api.refreshTitle(row.id)
         }
       })
+      // A drop only opens the manager's confirmation. Never move data from a pointer event.
+      const moving = useRef(null)
+      function startSessionDrag(e, row) {
+        if (!manager || row.blank || e.button !== 0 || e.pointerType === 'touch') return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        moving.current = { row, x: e.clientX, y: e.clientY }
+      }
+      function trackSession(e) {
+        const d = moving.current
+        if (!d || (!d.active && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6)) return
+        d.active = true
+        const area = e.currentTarget.closest('.pw-scroll')
+        const bounds = area.getBoundingClientRect()
+        if (e.clientY < bounds.top + 22) area.scrollTop -= 12
+        if (e.clientY > bounds.bottom - 22) area.scrollTop += 12
+        d.target?.classList.remove('pw-drop')
+        const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-pw-folder],[data-pw-group]')
+        d.target = target?.dataset.pwFolder === d.row.folder.workspaceId ? null : target
+        d.target?.classList.add('pw-drop')
+      }
+      function finishSession(e) {
+        const d = moving.current
+        moving.current = null
+        d?.target?.classList.remove('pw-drop')
+        if (!d?.active || e.type === 'pointercancel') return
+        suppressClick(e.currentTarget)
+        if (!d.target) return
+        const { pwFolder, pwGroup } = d.target.dataset
+        manager?.open({ action: 'move', id: d.row.id, target: pwFolder, group: pwGroup })
+      }
+
       function sessionRows(key, rows, showFolder) {
         const all = level(key) === 2
         return <>
@@ -350,7 +382,10 @@ window.__ModuleLoader__.load({
             const title = row.blank ? '新会话' : row.title || row.displayTitle || '未命名'
             return <div className="pw-line pw-chat" data-session-id={row.id} data-row-key={'session:' + row.id}
               key={row.id} onContextMenu={e => api.menu(e, row)}>
-              <button type="button" className="pw-session" aria-current={current === row.id ? 'page' : undefined}
+              <button type="button" className="pw-session" data-movable={manager && !row.blank ? '' : undefined}
+                onPointerDown={e => startSessionDrag(e, row)} onPointerMove={trackSession}
+                onPointerUp={finishSession} onPointerCancel={finishSession}
+                aria-current={current === row.id ? 'page' : undefined}
                 title={title + ' · ' + row.folder.path} onClick={() => api.open(row.id)}>
                 {pinned.has(row.id) && <Icon name="pin" size={12}/>}
                 <span className="pw-fill pw-truncate">{title}</span>
@@ -370,18 +405,19 @@ window.__ModuleLoader__.load({
       function folderRow({ id, folder, rows, visible }, project) {
         if (!visible) return null
         const title = folder?.title || '工作区已失效'
-        return <div key={id} className="pw-folder">
-          <div className="pw-line" data-row-key={'workspace:' + id}>
+        return <div key={id} className={project ? 'pw-folder' : 'pw-folder pw-loose'}>
+          <div className="pw-line" data-pw-folder={unavailable(id) ? undefined : id} data-row-key={'workspace:' + id}>
             <button type="button" className="pw-main" title={folder?.path} aria-expanded={!!level(id)}
               onClick={() => setLevel(id, level(id) ? 0 : 1)}>
-              <Icon name="folder" size={15}/><span className="pw-truncate">{title}</span>
+              {project ? <Icon name="folder" size={15}/> : <Mark project={{ icon: 'folder', color: 'var(--muted)' }}/>}<span className="pw-truncate">{title}</span>
               {unavailable(id) ? <small className="pw-error">失效</small> :
                 id === project?.primary && <small className="pw-tag">主目录</small>}
             </button>
             {badges(rows, [id])}
+            {!project && <Action icon="remove" label={'移除工作区 ' + title} onClick={() => api.remove(folder)}/>}
             {!unavailable(id) && <Action icon="plus" label={'在 ' + title + ' 新建会话'} onClick={() => api.start(id)}/>}
           </div>
-          {!!level(id) && sessionRows(id, rows, false)}
+          {!!level(id) && <div className={project ? undefined : 'pw-branch'}>{sessionRows(id, rows, false)}</div>}
         </div>
       }
 
@@ -405,16 +441,18 @@ window.__ModuleLoader__.load({
         if (e.clientY < rect.top + 20) area.scrollTop -= 10
         if (e.clientY > rect.bottom - 20) area.scrollTop += 10
       }
+      function suppressClick(button) {
+        function suppress(ev) { ev.preventDefault(); ev.stopPropagation() }
+        button.addEventListener('click', suppress, { capture: true, once: true })
+        setTimeout(() => button.removeEventListener('click', suppress, true), 0)
+      }
       function endDrag(e) {
         const d = drag.current
         if (!d) return
         drag.current = null
         d.target?.classList.remove('pw-over', 'pw-after')
         if (!d.active || e.type === 'pointercancel') return
-        e.currentTarget.addEventListener('click', suppress, { capture: true, once: true })
-        const button = e.currentTarget
-        setTimeout(() => button.removeEventListener('click', suppress, true), 0)
-        function suppress(ev) { ev.preventDefault(); ev.stopPropagation() }
+        suppressClick(e.currentTarget)
         if (!d.target || d.target.dataset.before === d.id) return
         const pinned = d.target.dataset.pwZone === 'pin'
         const group = projects.filter(p => p.pinned === pinned && p.id !== d.id)
@@ -429,6 +467,8 @@ window.__ModuleLoader__.load({
           const rows = folders.flatMap(f => f.rows).sort(order)
           return <section key={p.id} style={{ '--tint': p.color }}>
             <div className="pw-line pw-project" data-row-key={'workspace:' + p.primary}
+              data-pw-group={p.folders.length > 1 ? p.id : undefined}
+              data-pw-folder={p.folders.length === 1 && !unavailable(p.primary) ? p.primary : undefined}
               {...zone(pinned, p.id)}>
               <button type="button" className="pw-main" title={p.name} aria-expanded={!!level(p.id)}
                 onPointerDown={e => startDrag(e, p)} onPointerMove={trackDrag}
@@ -460,6 +500,8 @@ window.__ModuleLoader__.load({
         <div className="pw-bar">
           {filter === null ? <>
             <strong className="pw-fill">项目与会话</strong>
+            <Action label="原生工作区" icon="folder" onClick={api.native}/>
+            {manager && <Action label="批量管理会话" icon="manage" onClick={() => manager.open({})}/>}
             <Action label="搜索项目、目录和会话" icon="search" onClick={() => setFilter('')}/>
             <Action label={grouped ? '合并显示会话' : '按文件夹分组'} icon={grouped ? 'layers' : 'group'} onClick={() => group(!grouped)}/>
             <Action label={expanded ? '全部收起' : '全部展开'} icon={expanded ? 'collapse' : 'expand'}
@@ -480,75 +522,31 @@ window.__ModuleLoader__.load({
             <button type="button" className="pw-btn" onClick={() => api.edit()}><Icon name="plus"/>新建项目</button>
           </div>}
           {!!rest.length && <><div className="pw-heading">独立工作区<span>{rest.length}</span></div>{rest}</>}
-          {!!archived.length && !query && <>
-            <button type="button" className="pw-label pw-toggle" aria-expanded={archive}
-              onClick={() => setArchive(!archive)}>已归档项目 · {archived.length}<Icon name="arrow" size={12}/></button>
-            {archive && archived.map(p => <div key={p.id} className="pw-line">
-              <Mark project={p}/><span className="pw-fill pw-truncate">{p.name}</span>
-              <button type="button" className="pw-link" onClick={() => api.edit({ ...p, archived: false, shared: false })}>恢复</button>
-            </div>)}
-          </>}
-          <button type="button" className="pw-link" onClick={api.trash}><Icon name="archive"/>会话回收站</button>
         </div>
       </div>
     }
 
-    function SessionDialog({ item, api, close, data, workspaces }) {
+    function RemoveWorkspace({ folder, close, remove }) {
       const dialog = useRef()
-      const [info, setInfo] = useState(null)
       const [busy, setBusy] = useState(false)
-      const [error, fail] = useState('')
-      const [target, select] = useState('')
-      const { action, id, title } = item
-      const bin = action === 'trashList'
-      const transfer = ['copy','move'].includes(action)
-      const choices = workspaces.map(w => {
-        const p = data.enabled && data.projects.find(p => !p.archived && p.folders.includes(w.workspaceId))
-        return { id: w.workspaceId, label: (p ? p.name + ' / ' : '') + w.title + (p?.primary === w.workspaceId ? ' · 主目录' : ''),
-          primary: p?.primary === w.workspaceId, path: w.path }
-      }).filter(w => action !== 'move' || w.id !== info?.workspaceId).sort((a,b) => Number(b.primary) - Number(a.primary))
-      useEffect(() => {
-        dialog.current.showModal()
-        api.session({ action: bin ? 'trashList' : 'inspect', id }).then(setInfo).catch(e => fail(e.message))
-      }, [])
-      async function run(request) {
+      const [error, setError] = useState('')
+      useEffect(() => { dialog.current.showModal() }, [])
+      async function confirm() {
         setBusy(true)
-        try {
-          await api.session(request)
-          await api.refresh()
-          close()
-        } catch (e) { fail(e.message); setBusy(false) }
+        try { await remove(folder.workspaceId); close() }
+        catch (e) { setBusy(false); setError(e.message) }
       }
-      const blocked = action !== 'copy' && (info?.live || info?.children)
-      const label = { copy: '复制会话', move: '迁移会话', trash: '移入回收站', trashList: '会话回收站' }[action]
-      return <dialog ref={dialog} className="pw pw-editor" aria-label={label}
+      return <dialog ref={dialog} className="pw pw-editor" aria-label="移除独立工作区"
         onCancel={e => { e.preventDefault(); if (!busy) close() }}>
-        <header><h2>{label}</h2><Action label="关闭" icon="close" onClick={close} disabled={busy}/></header>
-        <fieldset disabled={busy}>
-          {bin ? <>
-            {!info?.length && <small>{info ? '回收站为空' : '正在读取…'}</small>}
-            {info?.map(r => <div key={r.key} className="pw-choice"><span className="pw-fill">
-              <b>{r.title}</b><small>{r.cwd} · {new Date(r.time).toLocaleString()}</small></span>
-              <button type="button" className="pw-btn" onClick={() => run({ action: 'restore', key: r.key })}>恢复会话</button>
-            </div>)}
-          </> : <>
-            <b>{title}</b>
-            {blocked ? <p>会话已打开或含子会话，当前只支持复制。已打开的会话可在重启 DSH 后从其他会话进行管理。</p> :
-              transfer && <select aria-label="目标工作区" value={target} onChange={e => select(e.target.value)}>
-                <option value="">选择目标工作区</option>
-                {choices.map(w => <option key={w.id} value={w.id}>{w.label} · {w.path}</option>)}
-              </select>}
-            {blocked && <button className="pw-btn" type="button" onClick={() => api.copy(item)}>改为复制</button>}
-            {!blocked && action !== 'copy' && <p>原记录将移入本机 trash 文件夹，可从会话回收站恢复。</p>}
-            {!blocked && transfer && <small>副本保留历史和模型选择，后续操作使用目标工作区的权限。</small>}
-          </>}
+        <header><h2>移除独立工作区</h2></header>
+        <fieldset><b>{folder.title}</b><small>{folder.path}</small>
+          <p>仅从 DSH 列表移除，磁盘文件和会话记录都会保留。已有会话可在原生视图的「未分组」中找到。</p>
           {error && <p className="pw-error" role="alert">{error}</p>}
         </fieldset>
-        {!bin && <footer><span className="pw-fill"/>
-          <button type="button" className="pw-btn" disabled={busy} onClick={close}>取消</button>
-          <button type="button" className="pw-btn accent" disabled={busy || !info || blocked || (transfer && !target)}
-            onClick={() => run({ ...item, target, revision: info.revision })}>{label}</button>
-        </footer>}
+        <footer><span className="pw-fill"/>
+          <button className="pw-btn" disabled={busy} onClick={close}>取消</button>
+          <button className="pw-btn pw-error" disabled={busy} onClick={confirm}>确认移除</button>
+        </footer>
       </dialog>
     }
 
@@ -567,7 +565,7 @@ window.__ModuleLoader__.load({
         const fail = e => patch({ error: e.message })
         async function call(method, payload) {
           const result = await connection.rpc.call('/project-workspace', method, payload,
-            AbortSignal.timeout(method === 'session' ? 120000 : 15000))
+            AbortSignal.timeout(15000))
           if (!result.ok) throw new Error(result.error.message)
           return result.value
         }
@@ -581,11 +579,8 @@ window.__ModuleLoader__.load({
         }
         const api = {
           update: payload => save(payload).catch(fail),
-          session: payload => call('session', payload),
-          refresh: () => ctx.sessions.refresh(),
+          remove: folder => patch({ modal: { folder } }),
           refreshTitle: id => ctx.sessions.refreshProjections(id).catch(() => {}),
-          copy: item => patch({ modal: { ...item, action: 'copy' } }),
-          trash: () => patch({ modal: { action: 'trashList' } }),
           edit: initial => patch({ modal: { initial: initial || { name: '', folders: [], icon: 'folder',
             color: palette[0], pinned: false, shared: true }, data: state.data } }),
           models: () => ctx.remote.models.catalog(),
@@ -610,20 +605,25 @@ window.__ModuleLoader__.load({
           create: path => ctx.workspaces.create({ path }),
         }
 
+        ctx.inject(['sessionManagement'], scope => {
+          patch({ manager: scope.sessionManagement })
+          scope.effect(() => () => patch({ manager: null }))
+        })
+
         function Entry({ useWorkspaces, useSessions, useSessionStatus, useSectionScroller }) {
           const workspaces = useWorkspaces(s => s)
           const sessions = useSessions(s => s)
           const statuses = useSessionStatus(s => s)
           const { bindScrollerRef } = useSectionScroller()
-          const { data } = useStore()
-          return data && <Tree {...{ api, workspaces, sessions, statuses, bindScrollerRef, data }}/>
+          const { data, manager } = useStore()
+          return data && <Tree {...{ api, manager, workspaces, sessions, statuses, bindScrollerRef, data }}/>
         }
 
         function Controls({ wide, useWorkspaces }) {
           const { data, error, modal } = useStore()
           const workspaces = useWorkspaces(s => s.items)
           const anchor = useRef()
-          const [nav, setNav] = useState(null)
+          const [header, setHeader] = useState(null)
           const [native, setNative] = usePreference('native', false)
           useEffect(() => {
             reload()
@@ -632,34 +632,36 @@ window.__ModuleLoader__.load({
             return () => { stop(); window.removeEventListener('focus', reload) }
           }, [workspaces])
           useEffect(() => {
-            if (!wide) return
+            if (!wide || !native) return
             const sidebar = anchor.current?.closest('[data-slot="sidebar"]')
             if (!sidebar) return
-            const locate = () => setNav(sidebar.querySelector('[data-sidebar-scrollport] > nav'))
+            const locate = () => setHeader(sidebar.querySelector('[data-sidebar-workspace-header]'))
             locate()
             const observer = new MutationObserver(locate)
             observer.observe(sidebar, { subtree: true, childList: true })
-            return () => observer.disconnect()
-          }, [wide])
-          const show = !!(wide && data?.enabled && !native && nav)
+            return () => { observer.disconnect(); setHeader(null) }
+          }, [wide, native])
+          const show = !!(wide && data?.enabled && !native)
           useEffect(() => {
+            api.native = () => setNative(true)
             if (!show) return
             const dispose = ctx.slots.register({ name: 'sidebar.workspaces', priority: -10 }, Entry)
             return () => { dispose() }
           }, [show])
           const close = () => patch({ modal: null })
+          const toggle = <span className="pw pw-switch">
+            <Action label="项目视图" icon="layers" onClick={() => { setNative(false); reload() }}/>
+          </span>
           return <>
             <span ref={anchor} hidden/><style>{css}</style>
-            {wide && nav && data?.enabled && createPortal(<div className="pw pw-switch" role="group" aria-label="侧栏视图">
-              <button type="button" aria-pressed={!native} onClick={() => { setNative(false); reload() }}>
-                <Icon name="layers" size={15}/>项目视图</button>
-              <button type="button" aria-pressed={native} onClick={() => setNative(true)}>
-                <Icon name="folder" size={15}/>原生工作区</button>
-            </div>, nav)}
+            {wide && native && data?.enabled && (header ? createPortal(toggle, header) : toggle)}
             {error && wide && <button type="button" className="pw pw-error" onClick={reload}>{error} · 重试</button>}
             {modal?.initial && <Editor {...modal} api={api} workspaces={workspaces} close={close}
               save={(project, revision, hidden) => save({ project, revision, hidden })}/>}
-            {modal?.action && <SessionDialog item={modal} {...{ api, close, data, workspaces }}/>}
+            {modal?.folder && <RemoveWorkspace folder={modal.folder} close={close} remove={async id => {
+              if (data.projects.some(p => !p.archived && p.folders.includes(id))) throw Error('此工作区已加入项目')
+              await ctx.workspaces.delete(id)
+            }}/>}
           </>
         }
 
@@ -667,6 +669,7 @@ window.__ModuleLoader__.load({
           const { data, error } = useStore()
           const workspaces = useWorkspaces(s => s.items)
           const [id, select] = useState('')
+          const archived = data?.projects.filter(p => p.archived) ?? []
           const project = data?.enabled && data.projects.find(p => !p.archived && p.folders.includes(id))
           return <div className="pw pw-settings">
             <h2>项目与会话</h2>
@@ -685,17 +688,19 @@ window.__ModuleLoader__.load({
               {id && <Model api={api} value={data.workspaceModels[id]}
                 fallback={project?.model ? '跟随项目 · ' + project.model.provider + ' / ' + project.model.model : '跟随全局模型'}
                 change={model => api.update({ action: 'workspaceModel', id, model })}/>}
-              <button type="button" className="pw-btn" onClick={api.trash}>会话回收站</button>
+              <h3>已归档项目{archived.length > 0 && ' · ' + archived.length}</h3>
+              {!archived.length ? <small>暂无已归档项目</small> : <div className="pw-archives">
+                {archived.map(p => <div className="pw-choice" key={p.id}>
+                  <Mark project={p}/>
+                  <span className="pw-fill"><b title={p.name}>{p.name}</b><small>{p.folders.length} 个文件夹</small></span>
+                  <button type="button" className="pw-btn" aria-label={'恢复项目 ' + p.name}
+                    onClick={() => api.edit({ ...p, shared: false })}>恢复</button>
+                </div>)}
+              </div>}
             </>}
             {error && <p role="alert">{error}</p>}
           </div>
         }
-        ctx.effect(() => ctx.contextMenus.register({
-          id: 'project.transfer', target: 'session', order: 400,
-          resolve: ({ sessionId, displayTitle }) => [['copy', '复制到工作区…'], ['move', '迁移到工作区…'],
-            ['trash', '移入回收站…']].map(([action, label]) => ({ id: action, label,
-              run: () => patch({ modal: { action, id: sessionId, title: displayTitle } }) })),
-        }))
         ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
           name: 'sidebar.footer.action', id: 'project-workspace', order: 10,
         }, Controls))
