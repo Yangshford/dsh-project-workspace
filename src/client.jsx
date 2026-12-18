@@ -241,6 +241,65 @@ window.__ModuleLoader__.load({
       return Math.floor(minutes / 1440) + '天'
     }
 
+    function Picker({ label, options, value, onChange, placeholder, initialOpen = false }) {
+      const [open, toggle] = useState(initialOpen)
+      const [query, search] = useState('')
+      const trigger = useRef()
+      const results = useRef()
+      useEffect(() => { if (results.current) results.current.scrollTop = 0 }, [query])
+      const current = options.find(o => o.id === value)
+      const visible = options.filter(o => [o.title, o.path, o.note].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+      function close() {
+        toggle(false)
+        search('')
+        trigger.current?.focus({ preventScroll: true })
+      }
+      function choose(item) {
+        if (item.disabled) return
+        onChange(item.id)
+        close()
+      }
+      return <div className="pw-picker" onKeyDown={e => {
+        if (!open || e.nativeEvent.isComposing) return
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
+        if (!['ArrowDown','ArrowUp'].includes(e.key)) return
+        const rows = [...e.currentTarget.querySelectorAll('.pw-results button:enabled')]
+        if (!rows.length) return
+        e.preventDefault()
+        const index = rows.indexOf(e.target)
+        rows[e.key === 'ArrowDown' ? (index + 1) % rows.length : index < 1 ? rows.length - 1 : index - 1].focus()
+      }}>
+        <button type="button" ref={trigger} className="pw-pick" aria-label={label} aria-expanded={open}
+          onClick={() => open ? close() : toggle(true)} title={current?.path || current?.title}>
+          {current?.path && <Icon name="folder"/>}
+          <span className="pw-fill pw-truncate">{current?.title || label}
+            {current?.path && <small className="pw-truncate">{current.path}</small>}</span>
+          <Icon name="arrow" size={14}/>
+        </button>
+        {open && <>
+          {placeholder && <label className="pw-find"><Icon name="search" size={15}/>
+            <input type="search" autoFocus={!initialOpen || !!current} placeholder={placeholder} aria-label={placeholder}
+              value={query} onChange={e => search(e.target.value)} onKeyDown={e => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                e.preventDefault()
+                const first = visible.find(o => !o.disabled)
+                if (first) choose(first)
+              }}/></label>}
+          <div className="pw-results" ref={results} role="group" aria-label={label}>
+            {visible.map(item => <button key={item.id} type="button" disabled={item.disabled}
+              aria-pressed={item.id === value} title={item.path || item.title} onClick={() => choose(item)}>
+              {item.path && <Icon name="folder"/>}
+              <span className="pw-fill pw-truncate">{item.title}
+                {item.path && <small className="pw-truncate">{item.path}</small>}</span>
+              {item.note && <small className="pw-truncate">{item.note}</small>}
+              {item.id === value && <Icon name="check" size={15}/>}
+            </button>)}
+            {!visible.length && <small className="pw-zero">{options.length ? '没有匹配项' : '暂无可选项'}</small>}
+          </div>
+        </>}
+      </div>
+    }
+
     function Model({ api, value, change, fallback }) {
       const [groups, set] = useState([])
       const [error, fail] = useState('')
@@ -257,19 +316,19 @@ window.__ModuleLoader__.load({
       const efforts = models[index]?.efforts
       return <div className="pw-model">
         <span className="pw-label"><strong>新会话默认模型</strong></span>
-        <select aria-label="提供商和模型" value={value ? String(index) : ''} onChange={e => {
-          const item = models[e.target.value]
-          change(item ? { provider: item.provider, model: item.model } : null)
-        }}>
-          <option value="">{fallback}</option>
-          {value && index < 0 && <option disabled value="-1">{value.provider} / {value.model} · 未在列表中</option>}
-          {models.map((m, i) => <option key={i} value={i}>{m.label}</option>)}
-        </select>
-        {!!efforts?.length && <select aria-label="推理强度" value={value.reasoningEffort || ''}
-          onChange={e => change({ ...value, reasoningEffort: e.target.value || undefined })}>
-          <option value="">默认推理强度</option>
-          {efforts.map(e => <option key={e.id} value={e.id}>{e.name || e.id}</option>)}
-        </select>}
+        <Picker label="提供商和模型" value={value ? String(index) : ''} placeholder="搜索提供商或模型"
+          options={[{id:'', title:fallback},
+            ...(value && index < 0 ? [{id:'-1', title:value.provider + ' / ' + value.model + ' · 未在列表中', disabled:true}] : []),
+            ...models.map((m,i) => ({id:String(i), title:m.label}))]}
+          onChange={key => {
+            const item = models[key]
+            change(item ? { provider:item.provider, model:item.model } : null)
+          }}/>
+        {!!efforts?.length && <><span className="pw-label"><strong>推理强度</strong></span>
+          <Picker label="推理强度" value={value.reasoningEffort || ''}
+            options={[{id:'',title:'默认推理强度'}, ...efforts.map(e => ({id:e.id, title:e.name || e.id}))]}
+            onChange={key => change({ ...value, reasoningEffort:key || undefined })}/>
+        </>}
         {error && <small className="pw-error">{error}</small>}
       </div>
     }
@@ -343,7 +402,7 @@ window.__ModuleLoader__.load({
           api.refreshTitle(row.id)
         }
       })
-      // A drop only opens the manager's confirmation. Never move data from a pointer event.
+      // Folder wrappers cover their sessions, empty state and “show all” row.
       const moving = useRef(null)
       function startSessionDrag(e, row) {
         if (!manager || row.blank || e.button !== 0 || e.pointerType === 'touch') return
@@ -358,20 +417,25 @@ window.__ModuleLoader__.load({
         const bounds = area.getBoundingClientRect()
         if (e.clientY < bounds.top + 22) area.scrollTop -= 12
         if (e.clientY > bounds.bottom - 22) area.scrollTop += 12
+        const hit = document.elementFromPoint(e.clientX, e.clientY)
+        const target = hit?.closest('[data-pw-folder]')
+        const next = target && area.contains(target) && target.dataset.pwFolder !== d.row.folder.workspaceId &&
+          !unavailable(target.dataset.pwFolder) ? target : null
+        if (d.target === next) return
         d.target?.classList.remove('pw-drop')
-        const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-pw-folder],[data-pw-group]')
-        d.target = target?.dataset.pwFolder === d.row.folder.workspaceId ? null : target
-        d.target?.classList.add('pw-drop')
+        d.target = next
+        next?.classList.add('pw-drop')
       }
       function finishSession(e) {
         const d = moving.current
+        if (d?.active && e.type === 'pointerup') trackSession(e)
         moving.current = null
         d?.target?.classList.remove('pw-drop')
-        if (!d?.active || e.type === 'pointercancel') return
+        if (!d?.active || e.type !== 'pointerup') return
         suppressClick(e.currentTarget)
         if (!d.target) return
-        const { pwFolder, pwGroup } = d.target.dataset
-        manager?.open({ action: 'move', id: d.row.id, target: pwFolder, group: pwGroup })
+        manager?.open({ action: 'move', id: d.row.id, target: d.target.dataset.pwFolder,
+          from: d.row.folder.workspaceId, title: d.row.title || d.row.displayTitle })
       }
 
       function sessionRows(key, rows, showFolder) {
@@ -381,10 +445,11 @@ window.__ModuleLoader__.load({
             visible.push(row)
             const title = row.blank ? '新会话' : row.title || row.displayTitle || '未命名'
             return <div className="pw-line pw-chat" data-session-id={row.id} data-row-key={'session:' + row.id}
+              data-pw-folder={showFolder ? row.folder.workspaceId : undefined}
               key={row.id} onContextMenu={e => api.menu(e, row)}>
               <button type="button" className="pw-session" data-movable={manager && !row.blank ? '' : undefined}
                 onPointerDown={e => startSessionDrag(e, row)} onPointerMove={trackSession}
-                onPointerUp={finishSession} onPointerCancel={finishSession}
+                onPointerUp={finishSession} onPointerCancel={finishSession} onLostPointerCapture={finishSession}
                 aria-current={current === row.id ? 'page' : undefined}
                 title={title + ' · ' + row.folder.path} onClick={() => api.open(row.id)}>
                 {pinned.has(row.id) && <Icon name="pin" size={12}/>}
@@ -405,8 +470,8 @@ window.__ModuleLoader__.load({
       function folderRow({ id, folder, rows, visible }, project) {
         if (!visible) return null
         const title = folder?.title || '工作区已失效'
-        return <div key={id} className={project ? 'pw-folder' : 'pw-folder pw-loose'}>
-          <div className="pw-line" data-pw-folder={unavailable(id) ? undefined : id} data-row-key={'workspace:' + id}>
+        return <div key={id} className={project ? 'pw-folder' : 'pw-folder pw-loose'} data-pw-folder={unavailable(id) ? undefined : id}>
+          <div className="pw-line" data-row-key={'workspace:' + id}>
             <button type="button" className="pw-main" title={folder?.path} aria-expanded={!!level(id)}
               onClick={() => setLevel(id, level(id) ? 0 : 1)}>
               {project ? <Icon name="folder" size={15}/> : <Mark project={{ icon: 'folder', color: 'var(--muted)' }}/>}<span className="pw-truncate">{title}</span>
@@ -465,10 +530,11 @@ window.__ModuleLoader__.load({
           const folders = p.folders.map(id => entries(id, p)).filter(f => f.visible)
           if (!folders.length) return null
           const rows = folders.flatMap(f => f.rows).sort(order)
-          return <section key={p.id} style={{ '--tint': p.color }}>
+          return <section key={p.id} style={{ '--tint': p.color }}
+            data-pw-folder={p.folders.length === 1 && !unavailable(p.primary) ? p.primary : undefined}>
             <div className="pw-line pw-project" data-row-key={'workspace:' + p.primary}
-              data-pw-group={p.folders.length > 1 ? p.id : undefined}
-              data-pw-folder={p.folders.length === 1 && !unavailable(p.primary) ? p.primary : undefined}
+              data-pw-folder={p.folders.length > 1 && !unavailable(p.primary) && folders.some(f => f.id === p.primary) ? p.primary : undefined}
+              data-pw-hint={p.folders.length > 1 ? '移至主目录 · ' + folders.find(f => f.id === p.primary)?.folder?.title : undefined}
               {...zone(pinned, p.id)}>
               <button type="button" className="pw-main" title={p.name} aria-expanded={!!level(p.id)}
                 onPointerDown={e => startDrag(e, p)} onPointerMove={trackDrag}
@@ -670,22 +736,23 @@ window.__ModuleLoader__.load({
           const workspaces = useWorkspaces(s => s.items)
           const [id, select] = useState('')
           const archived = data?.projects.filter(p => p.archived) ?? []
+          const selected = workspaces.find(w => w.workspaceId === id)
           const project = data?.enabled && data.projects.find(p => !p.archived && p.folders.includes(id))
           return <div className="pw pw-settings">
             <h2>项目与会话</h2>
             {data && <>
               <label className="pw-share"><span><b>启用项目</b>
-                <small>关闭后恢复原生工作区，撤销项目额外写入权限并停用项目默认模型。保留项目配置与工作区偏好。</small></span>
+                <small>关闭后切回原生工作区，停用项目模型和共享写入权限。已保存的配置会保留。</small></span>
                 <input type="checkbox" role="switch" checked={data.enabled}
                   onChange={e => api.update({ action: 'enabled', enabled: e.target.checked })}/>
               </label>
               <h3>工作区模型</h3>
-              <small>新会话优先使用工作区设置，其次使用项目设置，最后使用全局默认值。已有会话保留原选择。</small>
-              <select value={id} aria-label="选择工作区" onChange={e => select(e.target.value)}>
-                <option value="">选择工作区</option>
-                {workspaces.map(w => <option key={w.workspaceId} value={w.workspaceId}>{w.title} · {w.path}</option>)}
-              </select>
-              {id && <Model api={api} value={data.workspaceModels[id]}
+              <small>新会话优先使用工作区模型，其次是项目模型，最后是全局默认模型。</small>
+              <Picker label="选择工作区" value={id} onChange={select} initialOpen placeholder="搜索工作区名称或路径"
+                options={workspaces.map(w => ({
+                  id:w.workspaceId, title:w.title, path:w.path, note:data.workspaceModels[w.workspaceId]?.model,
+                }))}/>
+              {selected && <Model key={id} api={api} value={data.workspaceModels[id]}
                 fallback={project?.model ? '跟随项目 · ' + project.model.provider + ' / ' + project.model.model : '跟随全局模型'}
                 change={model => api.update({ action: 'workspaceModel', id, model })}/>}
               <h3>已归档项目{archived.length > 0 && ' · ' + archived.length}</h3>

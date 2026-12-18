@@ -1,6 +1,6 @@
 {
   "name": "@yangyuchen/dsh-project-workspace",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Group local DeepSeek Harness workspaces into projects with a primary folder, icons and per-session sandbox roots.",
   "type": "module",
   "main": "./index.js",
