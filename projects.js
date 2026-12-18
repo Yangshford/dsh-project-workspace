@@ -34,9 +34,11 @@ function readState(state) {
   check(new Set(projects.map(p => p.id)).size === projects.length)
   const active = projects.filter(p => !p.archived).flatMap(p => p.folders)
   check(new Set(active).size === active.length, '同一工作区只能加入一个启用中的项目')
-  const { enabled = true, hidden = [], workspaceModels = {} } = state
+  const { enabled = true, hidden = [], pinnedFolders = [], workspaceModels = {} } = state
   check(typeof enabled === 'boolean' && Array.isArray(hidden) && hidden.every(id => typeof id === 'string'))
+  check(Array.isArray(pinnedFolders) && pinnedFolders.every(id => typeof id === 'string' && id && id.length <= 128))
   return {
+    pinnedFolders: [...new Set(pinnedFolders)],
     revision: state.revision, projects, enabled, hidden: [...new Set(hidden)],
     workspaceModels: Object.fromEntries(Object.entries(workspaceModels).map(([id, route]) => [id, modelRoute(route)])),
   }
@@ -73,6 +75,14 @@ export function updatedState(state, request, registry) {
   check(request.revision === state.revision, '其他窗口已修改项目，请重新打开编辑器')
   const next = { ...state, revision: state.revision + 1 }
   if (request.action === 'enabled') return readState({ ...next, enabled: request.enabled })
+  if (request.action === 'pinFolder') {
+    const { id, pinned } = request
+    check(typeof pinned === 'boolean' && typeof id === 'string')
+    check(!pinned || registry.get(id), '工作区已失效')
+    const pinnedFolders = (state.pinnedFolders ?? []).filter(key => key !== id && registry.get(key))
+    if (pinned) pinnedFolders.unshift(id)
+    return readState({ ...next, pinnedFolders })
+  }
   if (request.action === 'workspaceModel') {
     check(registry.get(request.id), '工作区已失效')
     const entries = Object.entries(state.workspaceModels ?? {}).filter(([id]) => id !== request.id)

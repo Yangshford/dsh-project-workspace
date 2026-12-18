@@ -146,3 +146,21 @@ test('New session models respect existing selections, workspace overrides, and t
   await h.update({ action: 'enabled', enabled: true })
   assert.deepEqual(h.roots(one.session), [second.path])
 })
+
+test('Folder pins persist independently of project order, primary directory and sharing', async () => {
+  const legacy = spec.global.schema.parse({ revision: 0, projects: [] })
+  assert.deepEqual(legacy.pinnedFolders, [])
+  const h = await host()
+  const pin = (id, pinned = true) => h.update({ action: 'pinFolder', id, pinned })
+  assert.equal((await pin('missing')).ok, false)
+  assert.equal((await pin('b', 'true')).ok, false)
+  assert.deepEqual((await pin('b')).value.pinnedFolders, ['b'])
+  const saved = (await h.save(project)).value
+  assert.deepEqual(saved.pinnedFolders, ['b'])
+  await pin('a')
+  const next = (await pin('b')).value
+  assert.deepEqual(next.pinnedFolders, ['b', 'a'])
+  assert.deepEqual(next.projects, saved.projects)
+  assert.deepEqual((await pin('b', false)).value.pinnedFolders, ['a'])
+  assert.equal(h.ctx.projectWorkspace.resolve('b').root, first.path)
+})

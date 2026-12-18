@@ -343,6 +343,12 @@ window.__ModuleLoader__.load({
       return [value, set]
     }
 
+    function pinRanks(ids) {
+      const ranks = new Map(ids.map((id, i) => [id, i]))
+      const rank = id => ranks.get(id) ?? ranks.size
+      return { has: id => ranks.has(id), compare: (a, b) => rank(a) - rank(b) }
+    }
+
     function Tree({ api, manager, sessions, workspaces, data, statuses, bindScrollerRef }) {
       const [filter, setFilter] = useState(null)
       const [levels, setLevels] = usePreference('levels', {})
@@ -355,20 +361,22 @@ window.__ModuleLoader__.load({
       const projects = data.projects.filter(p => !p.archived)
       const folders = new Map(workspaces.items.map(w => [w.workspaceId, w]))
       const assigned = new Set(projects.flatMap(p => p.folders))
+      const folderPins = pinRanks(data.pinnedFolders)
       const loose = workspaces.items.filter(w => !assigned.has(w.workspaceId))
+        .sort((a, b) => folderPins.compare(a.workspaceId, b.workspaceId))
       const current = Object.values(sessions.byId).find(row => row.retainedBy?.mainView)?.id
       const hidden = new Set(workspaces.archivedSessionIds)
-      const pinned = new Set(workspaces.pinnedSessionIds)
+      const pinned = pinRanks(workspaces.pinnedSessionIds)
       const unavailable = id => !folders.has(id) || data.missing.includes(id)
       const keys = [...projects.map(p => p.id), ...folders.keys()]
       const expanded = [...projects.map(p => p.id), ...loose.map(w => w.workspaceId)].some(id => level(id))
-      const order = (a,b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)) || b.updatedAt - a.updatedAt
+      const order = (a,b) => pinned.compare(a.id, b.id) || b.updatedAt - a.updatedAt
       function entries(id, project) {
         const folder = folders.get(id)
         const match = matches([project?.name, folder?.title, folder?.path].join(' '))
         const rows = (folder?.sessionIds || []).map(sid => sessions.byId[sid]).filter(row =>
           row && !hidden.has(row.id) && row.origin !== 'subagent' && row.origin !== 'side' &&
-          (!row.blank || current === row.id || row.running) && (match || matches(row.title || row.displayTitle || ''))
+          (!row.blank || current === row.id || row.running || pinned.has(row.id)) && (match || matches(row.title || row.displayTitle || ''))
         ).map(row => {
           const status = statuses.get(row.id)
           return { ...row, folder, running: status?.running ?? row.running,
@@ -440,8 +448,9 @@ window.__ModuleLoader__.load({
 
       function sessionRows(key, rows, showFolder) {
         const all = level(key) === 2
+        const limit = 5 + rows.filter(row => pinned.has(row.id)).length
         return <>
-          {(all ? rows : rows.slice(0, 5)).map(row => {
+          {(all ? rows : rows.slice(0, limit)).map(row => {
             visible.push(row)
             const title = row.blank ? '新会话' : row.title || row.displayTitle || '未命名'
             return <div className="pw-line pw-chat" data-session-id={row.id} data-row-key={'session:' + row.id}
@@ -452,24 +461,26 @@ window.__ModuleLoader__.load({
                 onPointerUp={finishSession} onPointerCancel={finishSession} onLostPointerCapture={finishSession}
                 aria-current={current === row.id ? 'page' : undefined}
                 title={title + ' · ' + row.folder.path} onClick={() => api.open(row.id)}>
-                {pinned.has(row.id) && <Icon name="pin" size={12}/>}
                 <span className="pw-fill pw-truncate">{title}</span>
                 {showFolder && <small className="pw-tag pw-truncate">{row.folder.title}</small>}
                 <small>{age(row.updatedAt)}</small>
               </button>
               {badges([row], [key])}
+              <Action icon="pin" label={(pinned.has(row.id) ? '取消置顶会话 ' : '置顶会话 ') + title}
+                aria-pressed={pinned.has(row.id)} onClick={() => api.pinSession(row.id, !pinned.has(row.id))}/>
               <Action label={'管理 ' + title} icon="more" onClick={e => api.menu(e, row)}/>
             </div>
           })}
           {!rows.length && <small className="pw-none">暂无会话</small>}
-          {!query && rows.length > 5 && <button type="button" className="pw-link" onClick={() => setLevel(key, all ? 1 : 2)}>
-            {all ? '只看最近 5 条' : '显示全部 ' + rows.length + ' 条会话'}</button>}
+          {!query && rows.length > limit && <button type="button" className="pw-link" onClick={() => setLevel(key, all ? 1 : 2)}>
+            {all ? (limit > 5 ? '只看置顶和最近 5 条' : '只看最近 5 条') : '显示全部 ' + rows.length + ' 条会话'}</button>}
         </>
       }
 
       function folderRow({ id, folder, rows, visible }, project) {
         if (!visible) return null
         const title = folder?.title || '工作区已失效'
+        const isPinned = folderPins.has(id)
         return <div key={id} className={project ? 'pw-folder' : 'pw-folder pw-loose'} data-pw-folder={unavailable(id) ? undefined : id}>
           <div className="pw-line" data-row-key={'workspace:' + id}>
             <button type="button" className="pw-main" title={folder?.path} aria-expanded={!!level(id)}
@@ -479,6 +490,8 @@ window.__ModuleLoader__.load({
                 id === project?.primary && <small className="pw-tag">主目录</small>}
             </button>
             {badges(rows, [id])}
+            {(folder || isPinned) && <Action icon="pin" label={(isPinned ? '取消置顶文件夹 ' : '置顶文件夹 ') + title}
+              aria-pressed={isPinned} onClick={() => api.update({ action: 'pinFolder', id, pinned: !isPinned })}/>}
             {!project && <Action icon="remove" label={'移除工作区 ' + title} onClick={() => api.remove(folder)}/>}
             {!unavailable(id) && <Action icon="plus" label={'在 ' + title + ' 新建会话'} onClick={() => api.start(id)}/>}
           </div>
@@ -528,6 +541,7 @@ window.__ModuleLoader__.load({
       function section(pinned) {
         const list = projects.filter(p => p.pinned === pinned).map(p => {
           const folders = p.folders.map(id => entries(id, p)).filter(f => f.visible)
+            .sort((a, b) => folderPins.compare(a.id, b.id))
           if (!folders.length) return null
           const rows = folders.flatMap(f => f.rows).sort(order)
           return <section key={p.id} style={{ '--tint': p.color }}
@@ -566,12 +580,14 @@ window.__ModuleLoader__.load({
         <div className="pw-bar">
           {filter === null ? <>
             <strong className="pw-fill">项目与会话</strong>
-            <Action label="原生工作区" icon="folder" onClick={api.native}/>
-            {manager && <Action label="批量管理会话" icon="manage" onClick={() => manager.open({})}/>}
             <Action label="搜索项目、目录和会话" icon="search" onClick={() => setFilter('')}/>
-            <Action label={grouped ? '合并显示会话' : '按文件夹分组'} icon={grouped ? 'layers' : 'group'} onClick={() => group(!grouped)}/>
-            <Action label={expanded ? '全部收起' : '全部展开'} icon={expanded ? 'collapse' : 'expand'}
-              onClick={() => setLevels(expanded ? {} : Object.fromEntries(keys.map(id => [id, 1])))}/>
+            <div className="pw-tools" role="group" aria-label="视图选项">
+              <Action label="原生工作区" icon="folder" onClick={api.native}/>
+              <Action label={grouped ? '合并显示会话' : '按文件夹分组'} icon={grouped ? 'layers' : 'group'} onClick={() => group(!grouped)}/>
+              <Action label={expanded ? '全部收起' : '全部展开'} icon={expanded ? 'collapse' : 'expand'}
+                onClick={() => setLevels(expanded ? {} : Object.fromEntries(keys.map(id => [id, 1])))}/>
+            </div>
+            {manager && <Action label="批量管理会话" icon="manage" onClick={() => manager.open({})}/>}
             <Action label="新建项目" icon="plus" onClick={() => api.edit()}/>
           </> : <>
             <input autoFocus aria-label="搜索" placeholder="搜索项目、目录和会话" value={filter}
@@ -659,6 +675,12 @@ window.__ModuleLoader__.load({
             } catch (e) { fail(e) }
           },
           open: id => ctx.uiWorkspace.openSession(id),
+          pinSession: async (id, pinned) => {
+            try {
+              if (pinned) await ctx.uiWorkspace.pinSession(id)
+              else await ctx.uiWorkspace.unpinSession(id)
+            } catch (error) { fail(error) }
+          },
           menu: (event, row) => {
             event.preventDefault()
             const rect = event.currentTarget.getBoundingClientRect()
