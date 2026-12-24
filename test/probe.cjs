@@ -39,6 +39,11 @@ exports.apply = ctx => {
 }
 
 async function seedExamples(ctx, workspace) {
+  if (process.env.PREVIEW && !process.env.MANAGER_ONLY) {
+    const path = require('node:path').join(process.env.DSH_HOME, 'sandbox')
+    require('node:fs').mkdirSync(path)
+    await ctx.workspaceRegistry.create(path)
+  }
   const titles = ['整理接口文档', '侧栏交互细节', '统一设计变量', '修复构建缓存', '下周迭代清单']
   for (let i = 0; i < 28; i++) {
     const id = 'session-' + require('node:crypto').randomUUID()

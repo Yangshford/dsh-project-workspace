@@ -352,6 +352,14 @@ window.__ModuleLoader__.load({
     function Tree({ api, manager, sessions, workspaces, data, statuses, bindScrollerRef }) {
       const [filter, setFilter] = useState(null)
       const [levels, setLevels] = usePreference('levels', {})
+      const [folds, setFolds] = usePreference('folds', {})
+      const [searchFolds, setSearchFolds] = useState({})
+      const searching = filter !== null
+      const closed = searching ? searchFolds : folds
+      const toggle = key => {
+        const update = searching ? setSearchFolds : setFolds
+        update(prev => ({ ...prev, [key]: !prev[key] }))
+      }
       const [grouped, group] = usePreference('grouped', false)
       const drag = useRef()
       const query = filter?.trim().toLowerCase() || ''
@@ -369,7 +377,22 @@ window.__ModuleLoader__.load({
       const pinned = pinRanks(workspaces.pinnedSessionIds)
       const unavailable = id => !folders.has(id) || data.missing.includes(id)
       const keys = [...projects.map(p => p.id), ...folders.keys()]
-      const expanded = [...projects.map(p => p.id), ...loose.map(w => w.workspaceId)].some(id => level(id))
+      const expanded = !closed.tree && (
+        projects.some(p => !closed[p.pinned ? 'pinned' : 'projects'] && level(p.id)) ||
+        (!closed.loose && loose.some(w => level(w.workspaceId)))
+      )
+      function toggleAll() {
+        if (!expanded) setFolds({})
+        setLevels(expanded ? {} : Object.fromEntries(keys.map(id => [id, 1])))
+      }
+      function heading(key, name, count) {
+        const title = (closed[key] ? '展开' : '收起') + name
+        return <button type="button" className={key === 'tree' ? 'pw-disclosure pw-fill' : 'pw-disclosure pw-heading'}
+          title={title} aria-label={title} aria-expanded={!closed[key]} onClick={() => toggle(key)}>
+          <Icon name="arrow" size={13}/>
+          {key === 'tree' ? <strong>{name}</strong> : <>{name}<span>{count}</span></>}
+        </button>
+      }
       const order = (a,b) => pinned.compare(a.id, b.id) || b.updatedAt - a.updatedAt
       function entries(id, project) {
         const folder = folders.get(id)
@@ -539,63 +562,67 @@ window.__ModuleLoader__.load({
           beforeId: d.after ? group[index + 1]?.id : d.target.dataset.before })
       }
       function section(pinned) {
+        const key = pinned ? 'pinned' : 'projects'
         const list = projects.filter(p => p.pinned === pinned).map(p => {
-          const folders = p.folders.map(id => entries(id, p)).filter(f => f.visible)
-            .sort((a, b) => folderPins.compare(a.id, b.id))
-          if (!folders.length) return null
-          const rows = folders.flatMap(f => f.rows).sort(order)
-          return <section key={p.id} style={{ '--tint': p.color }}
-            data-pw-folder={p.folders.length === 1 && !unavailable(p.primary) ? p.primary : undefined}>
-            <div className="pw-line pw-project" data-row-key={'workspace:' + p.primary}
-              data-pw-folder={p.folders.length > 1 && !unavailable(p.primary) && folders.some(f => f.id === p.primary) ? p.primary : undefined}
-              data-pw-hint={p.folders.length > 1 ? '移至主目录 · ' + folders.find(f => f.id === p.primary)?.folder?.title : undefined}
-              {...zone(pinned, p.id)}>
-              <button type="button" className="pw-main" title={p.name} aria-expanded={!!level(p.id)}
-                onPointerDown={e => startDrag(e, p)} onPointerMove={trackDrag}
-                onPointerUp={endDrag} onPointerCancel={endDrag}
-                onClick={() => setLevel(p.id, level(p.id) ? 0 : 1)}>
-                <Mark project={p}/><strong className="pw-truncate">{p.name}</strong>
-              </button>
-              {badges(rows, [p.id])}
-              <Action label={(pinned ? '取消置顶 ' : '置顶 ') + p.name} icon="pin" aria-pressed={pinned}
-                onClick={() => api.update({ action: 'move', id: p.id, pinned: !pinned })}/>
-              <Action label={'编辑 ' + p.name} icon="edit" onClick={() => api.edit(p)}/>
-              <Action label={'在 ' + p.name + ' 主目录新建会话'} icon="plus" onClick={() => api.start(p.primary)}
-                disabled={unavailable(p.primary)}/>
-            </div>
-            {!!level(p.id) && <div className="pw-branch">
-              {grouped && p.folders.length > 1 ? folders.map(f => folderRow(f, p)) : sessionRows(p.id, rows, p.folders.length > 1)}
-            </div>}
-          </section>
-        }).filter(Boolean)
+          const folders = closed[key] && !query ? [] : p.folders.map(id => entries(id, p)).filter(f => f.visible)
+          return { p, folders }
+        }).filter(item => !query || item.folders.length)
         if (!list.length && (pinned || !projects.length || query)) return null
         return <div className="pw-section" {...zone(pinned)}>
-          <div className="pw-heading">{pinned ? '置顶' : '项目'}<span>{list.length}</span></div>
-          {list}
+          {heading(key, pinned ? '置顶' : '项目', list.length)}
+          {!closed[key] && list.map(renderProject)}
         </div>
       }
-      const rest = loose.map(w => folderRow(entries(w.workspaceId))).filter(Boolean)
-      const top = section(true), other = section(false)
-      return <div className="pw pw-tree">
+      function renderProject({ p, folders }) {
+        const pinned = p.pinned
+        folders.sort((a, b) => folderPins.compare(a.id, b.id))
+        const rows = folders.flatMap(f => f.rows).sort(order)
+        return <section key={p.id} style={{ '--tint': p.color }}
+          data-pw-folder={p.folders.length === 1 && !unavailable(p.primary) ? p.primary : undefined}>
+          <div className="pw-line pw-project" data-row-key={'workspace:' + p.primary}
+            data-pw-folder={p.folders.length > 1 && !unavailable(p.primary) && folders.some(f => f.id === p.primary) ? p.primary : undefined}
+            data-pw-hint={p.folders.length > 1 ? '移至主目录 · ' + folders.find(f => f.id === p.primary)?.folder?.title : undefined}
+            {...zone(pinned, p.id)}>
+            <button type="button" className="pw-main" title={p.name} aria-expanded={!!level(p.id)}
+              onPointerDown={e => startDrag(e, p)} onPointerMove={trackDrag}
+              onPointerUp={endDrag} onPointerCancel={endDrag}
+              onClick={() => setLevel(p.id, level(p.id) ? 0 : 1)}>
+              <Mark project={p}/><strong className="pw-truncate">{p.name}</strong>
+            </button>
+            {badges(rows, [p.id])}
+            <Action label={(pinned ? '取消置顶 ' : '置顶 ') + p.name} icon="pin" aria-pressed={pinned}
+              onClick={() => api.update({ action: 'move', id: p.id, pinned: !pinned })}/>
+            <Action label={'编辑 ' + p.name} icon="edit" onClick={() => api.edit(p)}/>
+            <Action label={'在 ' + p.name + ' 主目录新建会话'} icon="plus" onClick={() => api.start(p.primary)}
+              disabled={unavailable(p.primary)}/>
+          </div>
+          {!!level(p.id) && <div className="pw-branch">
+            {grouped && p.folders.length > 1 ? folders.map(f => folderRow(f, p)) : sessionRows(p.id, rows, p.folders.length > 1)}
+          </div>}
+        </section>
+      }
+      const rest = closed.tree ? [] : loose.map(w => entries(w.workspaceId)).filter(f => f.visible)
+      const top = !closed.tree && section(true), other = !closed.tree && section(false)
+      return <div className="pw pw-tree" data-collapsed={!!closed.tree}>
         <div className="pw-bar">
           {filter === null ? <>
-            <strong className="pw-fill">项目与会话</strong>
-            <Action label="搜索项目、目录和会话" icon="search" onClick={() => setFilter('')}/>
+            {heading('tree', '项目与会话')}
+            <Action label="搜索项目、目录和会话" icon="search" onClick={() => { setSearchFolds({}); setFilter('') }}/>
             <div className="pw-tools" role="group" aria-label="视图选项">
               <Action label="原生工作区" icon="folder" onClick={api.native}/>
               <Action label={grouped ? '合并显示会话' : '按文件夹分组'} icon={grouped ? 'layers' : 'group'} onClick={() => group(!grouped)}/>
               <Action label={expanded ? '全部收起' : '全部展开'} icon={expanded ? 'collapse' : 'expand'}
-                onClick={() => setLevels(expanded ? {} : Object.fromEntries(keys.map(id => [id, 1])))}/>
+                onClick={toggleAll}/>
             </div>
             {manager && <Action label="批量管理会话" icon="manage" onClick={() => manager.open({})}/>}
             <Action label="新建项目" icon="plus" onClick={() => api.edit()}/>
           </> : <>
             <input autoFocus aria-label="搜索" placeholder="搜索项目、目录和会话" value={filter}
-              onChange={e => setFilter(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setFilter(null) }}/>
+              onChange={e => { setSearchFolds({}); setFilter(e.target.value) }} onKeyDown={e => { if (e.key === 'Escape') setFilter(null) }}/>
             <Action label="结束搜索" icon="close" onClick={() => setFilter(null)}/>
           </>}
         </div>
-        <div className="pw-scroll" data-sidebar-list-area="" ref={bindScrollerRef}>
+        <div className="pw-scroll" data-sidebar-list-area="" ref={bindScrollerRef} hidden={!!closed.tree}>
           {top}{other}
           {query && !top && !other && !rest.length && <p>没有匹配的项目或会话</p>}
           {!projects.length && !query && <div className="pw-empty">
@@ -603,7 +630,10 @@ window.__ModuleLoader__.load({
             <strong>把相关文件夹放在一起</strong>
             <button type="button" className="pw-btn" onClick={() => api.edit()}><Icon name="plus"/>新建项目</button>
           </div>}
-          {!!rest.length && <><div className="pw-heading">独立工作区<span>{rest.length}</span></div>{rest}</>}
+          {!!rest.length && <>
+            {heading('loose', '独立工作区', rest.length)}
+            {!closed.loose && rest.map(f => folderRow(f))}
+          </>}
         </div>
       </div>
     }
