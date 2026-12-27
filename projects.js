@@ -62,6 +62,16 @@ export const spec = {
 
 // Workspace IDs, never a client-supplied path, select the directories. A path
 // that has since become a symlink must not silently redirect a grant.
+// In DSH 0.4 the registry owns the directory. Never use a stale path from
+// the browser, or extend cross-project grants to secondary resources.
+export function folderOf(registry, workspace) {
+  if (!workspace || workspace.defaultEnvironmentId == null) return workspace
+  const { id, defaultEnvironmentId } = workspace
+  const environments = registry.environments
+  if (!environments.get(defaultEnvironmentId)) return
+  return { id, path: environments.mainDirectory(defaultEnvironmentId) }
+}
+
 export function available(workspace) {
   try {
     return !!workspace && isAbsolute(workspace.path) &&
@@ -104,7 +114,7 @@ export function updatedState(state, request, registry) {
   const project = readProject({ ...request.project, id: existing?.id ?? randomUUID() })
   if (!project.archived) {
     for (const id of project.folders) {
-      const workspace = registry.get(id)
+      const workspace = folderOf(registry, registry.get(id))
       check(available(workspace), '目录已失效，请取消勾选后重新添加')
       check(!project.shared || parse(workspace.path).root !== workspace.path, '文件系统根目录不能开启共享写入')
     }
@@ -123,7 +133,7 @@ export function bindProjects(ctx, state) {
     if (state().enabled === false) return
     const project = state().projects.find(p => !p.archived && p.folders.includes(workspaceId))
     if (!project) return
-    const folders = project.folders.map(id => registry.get(id)).filter(available)
+    const folders = project.folders.map(id => folderOf(registry, registry.get(id))).filter(available)
     const root = folders.find(w => w.id === project.primary)
     return { ...structuredClone(project), root: root?.path, paths: folders.map(w => w.path) }
   }
@@ -138,12 +148,14 @@ export function bindProjects(ctx, state) {
     live.set(session, [])
     if (ctx.workingDirectory.host(session)) return
     const cwd = ctx.workingDirectory.get(session)
-    const owner = registry.list().find(w => w.path === cwd && w.sessionIds.includes(session.id))
+    const member = registry.list().find(w => w.sessionIds.includes(session.id))
+    const owner = folderOf(registry, member)
+    if (owner?.path !== cwd) return
     if (!available(owner) || registry.archivedSessionIds.includes(session.id)) return
     const project = resolve(owner.id)
     if (!project?.shared) return
     try {
-      for (const path of project.paths) {
+      for (const path of new Set(project.paths)) {
         if (path === cwd || path === parse(path).root) continue
         live.get(session).push(ctx.sandboxPolicy.registerWritableRoot(session, path))
       }
@@ -165,7 +177,12 @@ export function bindProjects(ctx, state) {
         ctx.workingDirectory.host(session) || session.inheritedEventCount ||
         session.snapshotEvents().some(e => ['request/header', 'model/selection', 'message/user', 'user/message'].includes(e.type))) return
     // New sessions may not yet be attached to their workspace at this point.
-    const workspace = registry.list().find(w => w.path === session.header.cwd)
+    const items = registry.list()
+    const member = items.find(w => w.sessionIds.includes(session.id))
+    const candidates = (member ? [member] : items).map(w => folderOf(registry, w))
+      .filter(w => w?.path === session.header.cwd)
+    if (candidates.length !== 1) return
+    const [workspace] = candidates
     if (!available(workspace)) return
     const route = state().workspaceModels?.[workspace.id] ?? resolve(workspace.id)?.model
     if (route) agent.model.select(route)

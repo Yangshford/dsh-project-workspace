@@ -164,3 +164,29 @@ test('Folder pins persist independently of project order, primary directory and 
   assert.deepEqual((await pin('b', false)).value.pinnedFolders, ['a'])
   assert.equal(h.ctx.projectWorkspace.resolve('b').root, first.path)
 })
+
+test('0.4 uses environment main directories only, including when paths coincide or disappear', async () => {
+  const h = await host()
+  const dirs = new Map([['ea', first.path], ['eb', second.path]])
+  const registry = h.workspaces
+  const items = registry.list()
+  items.splice(0, 2, ...[first, second].map(({id,sessionIds}) =>
+    ({id,sessionIds,defaultEnvironmentId:'e'+id})))
+  registry.environments = {
+    get: id => dirs.has(id) && { resources: [{kind:'dir',path:dirs.get(id)}, {kind:'dir',path:resolve('.')}] },
+    mainDirectory: id => dirs.get(id),
+  }
+  const agent = {session:{id:'one',cwd:first.path}}
+  h.events['agent/created']({agent})
+  const result = await h.save(project)
+  assert.equal(result.ok, true)
+  assert.deepEqual(h.roots(agent.session), [second.path])
+  assert.equal(h.ctx.projectWorkspace.resolve('b').root, first.path)
+  dirs.set('eb',first.path)
+  h.events['domain/changed']({domain:'workspace'})
+  await Promise.resolve()
+  assert.deepEqual(h.roots(agent.session), [])
+  dirs.delete('ea')
+  assert.equal(h.ctx.projectWorkspace.resolve('b').root, undefined)
+  assert.equal((await h.save(result.value.projects[0])).ok, false)
+})

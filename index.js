@@ -1,4 +1,4 @@
-import { available, bindProjects, spec, updatedState } from './projects.js'
+import { available, folderOf, bindProjects, spec, updatedState } from './projects.js'
 
 export const name = '@yangyuchen/dsh-project-workspace'
 export const inject = ['workspaceRegistry', 'storageDomain', 'connection', 'sandboxPolicy', 'workingDirectory']
@@ -15,7 +15,7 @@ export async function apply(ctx) {
 
   function snapshot() {
     const used = new Set(state().projects.filter(p => !p.archived).flatMap(p => p.folders))
-    const missing = [...used].filter(id => !available(ctx.workspaceRegistry.get(id)))
+    const missing = [...used].filter(id => !available(folderOf(ctx.workspaceRegistry, ctx.workspaceRegistry.get(id))))
     return { ...state(), missing }
   }
 

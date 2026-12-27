@@ -1,4 +1,8 @@
 // Loaded only in the smoke test's throwaway profile.
+function directory(ctx, workspace) {
+  return workspace.defaultEnvironmentId == null ? workspace.path
+    : ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
+}
 exports.inject = ['workspaceRegistry', 'agents', 'sandboxPolicy', 'sessions', 'sessionData']
 exports.apply = ctx => {
   let previous, started
@@ -19,7 +23,7 @@ exports.apply = ctx => {
     const timer = setInterval(() => {
       const policies = []
       for (const workspace of ctx.workspaceRegistry.list()) {
-        if (!started && workspace.path.endsWith('/desktop') && workspace.sessionIds.length) {
+        if (!started && directory(ctx, workspace).endsWith('/desktop') && workspace.sessionIds.length) {
           started = true
           seedExamples(ctx, workspace).catch(e => console.error('FIXTURE_ERROR', e))
         }
@@ -57,7 +61,7 @@ async function seedExamples(ctx, workspace) {
       ['turn/end', { turn: 1, reason: { kind: 'completed' } }],
       ['session/title', { title, messageSeqs: [], source: { kind: 'user' } }],
     ].map(([type, data], seq) => ({ type, data, seq, time, ...(seq === 2 ? { surfaceOp: 'append' } : {}) }))
-    const data = await ctx.sessionData.create(id, { cwd: workspace.path, createdAt: time }, { seed })
+    const data = await ctx.sessionData.create(id, { cwd: directory(ctx, workspace), createdAt: time }, { seed })
     try {
       ctx.sessions.prepare(data, { mode: 'create' })
       await data.flush()

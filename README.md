@@ -6,9 +6,11 @@
 
 ## 安装
 
-1.0 系列的包名为 `@yangyuchen/dsh-project-workspace`。从 0.1 或 0.2 升级时，请先停用旧版项目工作区插件，避免重复注册服务。沿用原来的 DSH 配置目录即可保留项目、置顶状态、主目录和共享设置。
+2.0.0 沿用 1.0 系列的包名 `@yangyuchen/dsh-project-workspace`。从 0.1 或 0.2 升级时，请先停用旧版项目工作区插件，避免重复注册服务。沿用原来的 DSH 配置目录即可保留项目、置顶状态、主目录和共享设置。
 
-目标环境为 Agents Anywhere 的 [DSH NEXT 2.0.27-next](https://github.com/anywhere-labs/dsh-desktop/releases/tag/v2.0.27-next)（Linux x64）和 DSH 0.3.0-rc.1 / rc.2 的桌面或 Web 界面。插件使用宿主提供的 React 和 DSH 服务，仓库包含构建好的客户端。
+2.0.0 已在 DSH Web 0.4.0-rc.1 验证。升级后保留工作区 ID、项目分组、置顶和模型偏好。每个分组成员仍是一个原生工作区，显示它的主目录。DSH 管理同一个工作区的附加目录，插件的跨工作区共享写入只覆盖其他成员的主目录。关闭共享不会改变 DSH 自己配置的权限。
+
+旧版验证环境包括 Agents Anywhere 的 [DSH NEXT 2.0.27-next](https://github.com/anywhere-labs/dsh-desktop/releases/tag/v2.0.27-next)（Linux x64）和 DSH 0.3.0-rc.1 / rc.2 的桌面或 Web 界面。插件使用宿主提供的 React 和 DSH 服务，仓库包含构建好的客户端。
 
 1. 下载并解压 [发布包](https://github.com/Yangshford/dsh-project-workspace/releases/latest)，或运行 `git clone https://github.com/Yangshford/dsh-project-workspace.git`。
 2. 在 DSH「插件 → 添加插件」中选择本地目录，指定包含 `package.json` 的文件夹。若只提供输入框，粘贴文件夹的绝对路径。
@@ -52,7 +54,7 @@
 
 ## 开发与验证
 
-使用 Node.js 24。执行 `npm install`、`npm run build`、`npm test`。修改客户端时编辑 `src/client.jsx` 和 `src/style.css`，一并提交生成的 `client.js`。
+在 DSH 0.4.0-rc.1 上使用 Node.js 24.22.3。执行 `npm install`、`npm run build`、`npm test`。修改客户端时编辑 `src/client.jsx` 和 `src/style.css`，一并提交生成的 `client.js`。
 
 在 GitHub Actions 手动运行 **DSH NEXT Linux**。它在 Ubuntu 上校验并解压指定的 Linux 发行包，启动其中的 DSH Web 宿主，用 Chrome 操作界面并检查真实会话的沙箱策略。测试使用临时配置，不调用模型。
 
