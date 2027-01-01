@@ -6,6 +6,8 @@ window.__ModuleLoader__.load({
     const { useEffect, useState, useRef } = React
     const css = /* CSS */
     const palette = ['#6366d9', '#397bdc', '#138b96', '#309468', '#d38a29', '#de6342', '#d14c88', '#9655cf', '#76839b','#b65c38','#128375','#bf4663']
+    const emptyProject = (sessions = []) => ({ name: '', folders: [], primary: '', sessions, icon: 'folder',
+      color: palette[0], pinned: false, shared: true })
     const shapes = {
       folder: 'M3 7V5a1 1 0 0 1 1-1h6l2.5 3H20a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 3h18',
       cube: 'm12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5',
@@ -146,6 +148,7 @@ window.__ModuleLoader__.load({
             <h2 id="pw-title">{restoring ? '恢复项目' : draft.id ? '编辑项目' : '新建项目'}</h2>
             <Action label="关闭" icon="close" onClick={close} disabled={busy}/>
           </header>
+          <div className="pw-editor-body">
           <fieldset disabled={busy}>
             <div className="pw-identity">
               <Mark project={draft} large/>
@@ -256,6 +259,7 @@ window.__ModuleLoader__.load({
               <input type="checkbox" role="switch" checked={!!draft.folders.length && draft.shared} disabled={!draft.folders.length} onChange={e => update({ shared: e.target.checked })}/>
             </label>
           </fieldset>
+          </div>
           {error && <div className="pw-error" role="alert">{error}</div>}
           <footer>
             {draft.id && !restoring && <button className="pw-link" type="button" disabled={busy}
@@ -265,6 +269,77 @@ window.__ModuleLoader__.load({
             <button className="pw-btn accent" disabled={busy || !!listing || !draft.name.trim() || (!draft.folders.length && !draft.sessions.length) || !!path.trim()}>
               {restoring ? '确认恢复' : draft.id ? '保存更改' : '创建项目'}
             </button>
+          </footer>
+        </form>
+      </dialog>
+    }
+
+    function AssignProject({ sessionId, title, data, error, close, assign, edit }) {
+      const dialog = useRef()
+      const results = useRef()
+      const [query, search] = useState('')
+      const [busy, setBusy] = useState(false)
+      const active = data.projects.filter(p => !p.archived)
+      const direct = active.find(p => p.sessions.includes(sessionId))?.id
+      const ordered = direct ? [...active.filter(p => p.id === direct), ...active.filter(p => p.id !== direct)] : active
+      const visible = ordered.filter(p => p.name.toLowerCase().includes(query.trim().toLowerCase()))
+      useEffect(() => {
+        dialog.current.showModal()
+        dialog.current.querySelector('input').focus()
+      }, [])
+      useEffect(() => { if (results.current) results.current.scrollTop = 0 }, [query])
+      async function choose(projectId) {
+        if (busy) return
+        setBusy(true)
+        if (await assign(sessionId, projectId)) close()
+        else setBusy(false)
+      }
+      const meta = p => [p.folders.length && p.folders.length + ' 个文件夹', p.sessions.length && p.sessions.length + ' 条会话']
+        .filter(Boolean).join(' · ') || '空项目'
+      return <dialog ref={dialog} className="pw pw-editor pw-assign" aria-labelledby="pw-assign-title"
+        onCancel={e => { e.preventDefault(); if (!busy) close() }}>
+        <form onSubmit={e => e.preventDefault()}>
+          <header>
+            <h2 id="pw-assign-title">归入项目</h2>
+            <Action label="关闭" icon="close" onClick={close} disabled={busy}/>
+          </header>
+          <div className="pw-assign-body" onKeyDown={e => {
+            if (e.nativeEvent.isComposing || !['ArrowDown','ArrowUp'].includes(e.key)) return
+            const rows = [...e.currentTarget.querySelectorAll('.pw-assign-results button:enabled')]
+            if (!rows.length) return
+            e.preventDefault()
+            const index = rows.indexOf(e.target)
+            rows[e.key === 'ArrowDown' ? (index + 1) % rows.length : index < 1 ? rows.length - 1 : index - 1].focus()
+          }}>
+            <p className="pw-assign-lead">选择「<b>{title}</b>」要归入的项目。只改变显示位置，不改变工作区或权限。</p>
+            <label className="pw-find"><Icon name="search" size={15}/>
+              <input type="search" placeholder={'搜索 ' + active.length + ' 个启用项目'} aria-label="搜索项目"
+                value={query} onChange={e => search(e.target.value)} onKeyDown={e => {
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                  e.preventDefault()
+                  if (!query.trim()) return
+                  const first = visible.find(p => p.id !== direct)
+                  if (first) choose(first.id)
+                }}/>
+            </label>
+            <div className="pw-results pw-assign-results" ref={results} role="group" aria-label="启用中的项目">
+              {visible.map(p => <button key={p.id} type="button" disabled={p.id === direct || busy}
+                aria-pressed={p.id === direct} onClick={() => choose(p.id)}>
+                <Mark project={p}/>
+                <span className="pw-fill pw-truncate">{p.name}</span>
+                <small className="pw-truncate">{meta(p)}</small>
+                {p.id === direct && <Icon name="check" size={15}/>}
+              </button>)}
+              {!visible.length && <small className="pw-zero">{active.length ? '没有匹配的项目' : '还没有启用中的项目'}</small>}
+            </div>
+            {error && <p className="pw-error pw-assign-error" role="alert">{error}</p>}
+          </div>
+          <footer>
+            {direct && <button className="pw-link" type="button" disabled={busy} onClick={() => choose(null)}>
+              <Icon name="remove"/>移出项目</button>}
+            <span className="pw-fill"/>
+            <button className="pw-btn" type="button" disabled={busy} onClick={() => edit(emptyProject([sessionId]))}>新建项目…</button>
+            <button className="pw-btn" type="button" disabled={busy} onClick={close}>取消</button>
           </footer>
         </form>
       </dialog>
@@ -488,58 +563,144 @@ window.__ModuleLoader__.load({
           api.refreshTitle(row.id)
         }
       })
-      // Folder wrappers cover their sessions, empty state and “show all” row.
+      // A project surface assigns the session; only a folder header (or a loose
+      // workspace) migrates it to another workspace.
       const moving = useRef(null)
+      const ghost = useRef()
+      const ghostTitle = useRef()
+      const ghostMeta = useRef()
+      const dragLive = useRef()
+      useEffect(() => () => {
+        cancelSessionDrag(moving.current)
+        moving.current = null
+      }, [])
+      // The ghost follows the pointer imperatively; React only mounts its hidden shell.
+      function placeGhost(d, x, y) {
+        const el = ghost.current
+        if (!el) return
+        const size = d.ghostSize || (d.ghostSize = { width: el.offsetWidth, height: el.offsetHeight })
+        const left = Math.max(8, Math.min(window.innerWidth - size.width - 8, x + 14))
+        const top = Math.max(8, Math.min(window.innerHeight - size.height - 8, y + 14))
+        el.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`
+      }
+      function liftGhost(d, x, y) {
+        const el = ghost.current
+        const title = d.row.blank ? '新会话' : d.row.title || d.row.displayTitle || '未命名'
+        d.source?.classList.add('pw-dragging')
+        if (dragLive.current) dragLive.current.textContent = '正在拖动「' + title + '」'
+        if (!el) return
+        ghostTitle.current.textContent = title
+        ghostMeta.current.textContent = d.row.folder.title || d.row.folder.path || '会话'
+        d.ghostSize = null
+        placeGhost(d, x, y)
+        void el.offsetWidth
+        el.classList.add('pw-active')
+      }
       function startSessionDrag(e, row) {
         if ((!manager && !projects.length) || row.blank || e.button !== 0 || e.pointerType === 'touch') return
         e.currentTarget.setPointerCapture(e.pointerId)
-        moving.current = { row, x: e.clientX, y: e.clientY }
+        const d = { row, x: e.clientX, y: e.clientY, pointerId: e.pointerId, capture: e.currentTarget,
+          source: e.currentTarget.closest('.pw-chat') }
+        d.onKey = ev => {
+          if (ev.key !== 'Escape') return
+          ev.preventDefault()
+          ev.stopPropagation()
+          cancelSessionDrag(d)
+        }
+        d.onBlur = () => cancelSessionDrag(d)
+        window.addEventListener('keydown', d.onKey, true)
+        window.addEventListener('blur', d.onBlur)
+        moving.current = d
+      }
+      function clearSessionDrop(d) {
+        d.target?.classList.remove('pw-drop')
+        d.target?.removeAttribute('data-pw-hint')
+        d.area?.classList.remove('pw-drop-area')
+        d.area = null
+      }
+      function stopSessionDrag(d) {
+        window.removeEventListener('keydown', d.onKey, true)
+        window.removeEventListener('blur', d.onBlur)
+        clearSessionDrop(d)
+        d.source?.classList.remove('pw-dragging')
+        ghost.current?.classList.remove('pw-active')
+        if (dragLive.current) dragLive.current.textContent = ''
+      }
+      // Keep pointer capture until release so the cancelled drag cannot turn into a row click.
+      function cancelSessionDrag(d = moving.current) {
+        if (!d || d.cancelled) return
+        d.cancelled = true
+        stopSessionDrag(d)
       }
       function trackSession(e) {
         const d = moving.current
-        if (!d || (!d.active && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6)) return
-        d.active = true
+        if (!d || d.cancelled || e.pointerId !== d.pointerId || (!d.active && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6)) return
+        if (!d.active) {
+          d.active = true
+          liftGhost(d, e.clientX, e.clientY)
+        } else placeGhost(d, e.clientX, e.clientY)
         const area = e.currentTarget.closest('.pw-scroll')
         const bounds = area.getBoundingClientRect()
         if (e.clientY < bounds.top + 22) area.scrollTop -= 12
         if (e.clientY > bounds.bottom - 22) area.scrollTop += 12
         const hit = document.elementFromPoint(e.clientX, e.clientY)
-        const folder = hit?.closest('[data-pw-folder]')
-        const group = hit?.closest('[data-pw-group]')
-        // Folders migrate workspaces; project headers, the direct bucket and
-        // session-only projects assign. A folder inside a project keeps its own role.
-        let next = null
-        let kind = null
-        if (folder && (!group || group === folder || group.contains(folder))) {
+        const folder = hit?.closest('.pw-folder[data-pw-folder]')
+        const header = folder?.querySelector(':scope > .pw-line[data-row-key^="workspace:"]')
+        const project = hit?.closest('[data-pw-project]')
+        const projectId = project?.dataset.pwProject
+        let next = null, kind = null, targetId = '', hint = ''
+        const titleOf = () => folder?.querySelector('.pw-main .pw-truncate')?.textContent || folder?.dataset.pwFolder || ''
+        if (folder && header?.contains(hit)) {
+          // A folder header is purely a workspace target: same or unavailable workspaces do nothing.
           if (manager && folder.dataset.pwFolder !== d.row.folder.workspaceId && !unavailable(folder.dataset.pwFolder)) {
-            next = folder
+            next = header
             kind = 'folder'
+            targetId = folder.dataset.pwFolder
+            hint = '移至工作区「' + titleOf() + '」'
           }
-        } else if (group && owner.get(d.row.id) !== group.dataset.pwGroup) {
-          next = group
+        } else if (projectId && !d.source?.contains(hit) && owner.get(d.row.id) !== projectId) {
+          // A small involuntary movement over the source row itself is not a drop.
+          next = project.querySelector(':scope > .pw-line.pw-project')
           kind = 'group'
+          targetId = projectId
+          hint = '归入「' + (projects.find(p => p.id === projectId)?.name || '') + '」'
+        } else if (!project && folder && manager && folder.dataset.pwFolder !== d.row.folder.workspaceId &&
+          !unavailable(folder.dataset.pwFolder)) {
+          next = header || folder
+          kind = 'folder'
+          targetId = folder.dataset.pwFolder
+          hint = '移至工作区「' + titleOf() + '」'
         }
-        if (next && !area.contains(next)) next = null
-        if (d.target === next && d.kind === kind) return
-        d.target?.classList.remove('pw-drop')
-        d.target?.removeAttribute('data-pw-hint')
+        if (next && !area.contains(next)) { next = null; kind = null; targetId = ''; hint = '' }
+        if (d.target === next && d.kind === kind && d.targetId === targetId) return
+        clearSessionDrop(d)
         d.target = next
         d.kind = kind
-        if (!next) return
-        if (kind === 'group') next.dataset.pwHint = '归入「' + (projects.find(p => p.id === next.dataset.pwGroup)?.name || '') + '」'
+        d.targetId = targetId
+        if (!next) {
+          if (dragLive.current) dragLive.current.textContent = '拖动中，暂无可用目标'
+          return
+        }
+        d.area = kind === 'group' ? next.closest('[data-pw-project]') : next.closest('.pw-folder')
+        d.area?.classList.add('pw-drop-area')
+        next.dataset.pwHint = hint
         next.classList.add('pw-drop')
+        if (dragLive.current) dragLive.current.textContent = hint
       }
       function finishSession(e) {
         const d = moving.current
-        if (d?.active && e.type === 'pointerup') trackSession(e)
+        if (!d || e.pointerId !== d.pointerId) return
+        const up = e.type === 'pointerup'
+        if (up && !d.cancelled && e.button === 0 && d.active) trackSession(e)
         moving.current = null
-        d?.target?.classList.remove('pw-drop')
-        d?.target?.removeAttribute('data-pw-hint')
-        if (!d?.active || e.type !== 'pointerup') return
+        stopSessionDrag(d)
+        if (!up) return
+        if (d.cancelled || e.button !== 0) return suppressClick(e.currentTarget)
+        if (!d.active) return
         suppressClick(e.currentTarget)
         if (!d.target) return
-        if (d.kind === 'group') return api.assign(d.row.id, d.target.dataset.pwGroup)
-        manager?.open({ action: 'move', id: d.row.id, target: d.target.dataset.pwFolder,
+        if (d.kind === 'group') return api.assign(d.row.id, d.targetId)
+        manager?.open({ action: 'move', id: d.row.id, target: d.targetId,
           from: d.row.folder.workspaceId, title: d.row.title || d.row.displayTitle })
       }
 
@@ -552,7 +713,7 @@ window.__ModuleLoader__.load({
             const title = row.blank ? '新会话' : row.title || row.displayTitle || '未命名'
             return <div className="pw-line pw-chat" data-session-id={row.id} data-row-key={'session:' + row.id}
               data-pw-folder={targets ? row.folder.workspaceId : undefined}
-              key={row.id} onContextMenu={e => api.menu(e, row)}>
+              key={row.id} onContextMenu={e => { cancelSessionDrag(); api.menu(e, row) }}>
               <button type="button" className="pw-session" data-movable={!row.blank && (manager || projects.length) ? '' : undefined}
                 onPointerDown={e => startSessionDrag(e, row)} onPointerMove={trackSession}
                 onPointerUp={finishSession} onPointerCancel={finishSession} onLostPointerCapture={finishSession}
@@ -665,7 +826,7 @@ window.__ModuleLoader__.load({
         const pinned = p.pinned
         folders.sort((a, b) => folderPins.compare(a.id, b.id))
         const rows = [...folders.flatMap(f => f.rows), ...direct].sort(order)
-        return <section key={p.id} style={{ '--tint': p.color }}
+        return <section key={p.id} style={{ '--tint': p.color }} data-pw-project={p.id}
           data-pw-folder={p.folders.length === 1 && !unavailable(p.primary) ? p.primary : undefined}>
           <div className="pw-line pw-project" data-row-key={'workspace:' + (p.primary || p.id)}
             data-pw-group={p.id} {...zone(pinned, p.id)}>
@@ -723,6 +884,13 @@ window.__ModuleLoader__.load({
             {!closed.loose && rest.map(f => folderRow(f))}
           </>}
         </div>
+        <span ref={dragLive} className="pw-sr" role="status" aria-live="polite" aria-atomic="true"/>
+        {createPortal(<div ref={ghost} className="pw pw-drag-ghost" aria-hidden="true">
+          <div className="pw-drag-ghost-card">
+            <span className="pw-drag-ghost-icon"><Icon name="chat" size={14}/></span>
+            <span className="pw-drag-ghost-copy"><b ref={ghostTitle}/><small ref={ghostMeta}/></span>
+          </div>
+        </div>, document.body)}
       </div>
     }
 
@@ -738,15 +906,19 @@ window.__ModuleLoader__.load({
       }
       return <dialog ref={dialog} className="pw pw-editor" aria-label="移除独立工作区"
         onCancel={e => { e.preventDefault(); if (!busy) close() }}>
-        <header><h2>移除独立工作区</h2></header>
-        <fieldset><b>{folder.title}</b><small>{folder.path}</small>
-          <p>仅从 DSH 列表移除，磁盘文件和会话记录都会保留。已有会话可在原生视图的「未分组」中找到。</p>
-          {error && <p className="pw-error" role="alert">{error}</p>}
-        </fieldset>
-        <footer><span className="pw-fill"/>
-          <button className="pw-btn" disabled={busy} onClick={close}>取消</button>
-          <button className="pw-btn pw-error" disabled={busy} onClick={confirm}>确认移除</button>
-        </footer>
+        <form onSubmit={e => e.preventDefault()}>
+          <header><h2>移除独立工作区</h2></header>
+          <div className="pw-editor-body">
+            <fieldset><b>{folder.title}</b><small>{folder.path}</small>
+              <p>仅从 DSH 列表移除，磁盘文件和会话记录都会保留。已有会话可在原生视图的「未分组」中找到。</p>
+              {error && <p className="pw-error" role="alert">{error}</p>}
+            </fieldset>
+          </div>
+          <footer><span className="pw-fill"/>
+            <button type="button" className="pw-btn" disabled={busy} onClick={close}>取消</button>
+            <button type="button" className="pw-btn pw-error" disabled={busy} onClick={confirm}>确认移除</button>
+          </footer>
+        </form>
       </dialog>
     }
 
@@ -784,15 +956,17 @@ window.__ModuleLoader__.load({
               await save({ action: 'assignSession', id, projectId })
               const name = projectId && state.data.projects.find(p => p.id === projectId)?.name
               ctx.contextMenus.notify(name ? '已归入「' + name + '」' : '已移出项目', true)
+              return true
             } catch (e) {
               fail(e)
               ctx.contextMenus.notify(e.message)
+              return false
             }
           },
+          chooseProject: (id, title) => patch({ modal: { assign: { sessionId: id, title: title || '该会话' } }, error: '' }),
           remove: folder => patch({ modal: { folder } }),
           refreshTitle: id => ctx.sessions.refreshProjections(id).catch(() => {}),
-          edit: initial => patch({ modal: { initial: initial || { name: '', folders: [], primary: '', sessions: [], icon: 'folder',
-            color: palette[0], pinned: false, shared: true }, data: state.data } }),
+          edit: initial => patch({ modal: { initial: initial || emptyProject(), data: state.data }, error: '' }),
           models: () => ctx.remote.models.catalog(),
           start: async workspaceId => {
             try {
@@ -823,21 +997,8 @@ window.__ModuleLoader__.load({
 
         ctx.effect(() => ctx.contextMenus.register({
           id: 'project-workspace.assign', target: 'session', order: 350,
-          resolve({ sessionId }) {
-            const data = state.data
-            if (!data) return []
-            const active = data.projects.filter(p => !p.archived)
-            const direct = active.find(p => p.sessions.includes(sessionId))?.id
-            const actions = active.map(p => ({
-              id: 'pw-assign:' + p.id, label: p.name + (p.id === direct ? ' · 当前' : ''), disabled: p.id === direct,
-              run: () => api.assign(sessionId, p.id),
-            }))
-            if (direct) actions.push({ id: 'pw-unassign', label: '移出项目', separatorBefore: true,
-              run: () => api.assign(sessionId, null) })
-            actions.push({ id: 'pw-new-project', label: '新建项目…', separatorBefore: actions.length > 0,
-              run: () => api.edit({ name: '', folders: [], primary: '', sessions: [sessionId], icon: 'folder', color: palette[0],
-                pinned: false, shared: true }) })
-            return [{ id: 'pw-assign', label: '归入项目', children: actions }]
+          resolve({ sessionId, displayTitle }) {
+            return [{ id: 'pw-assign', label: '归入项目…', run: () => api.chooseProject(sessionId, displayTitle) }]
           },
         }))
 
@@ -886,7 +1047,7 @@ window.__ModuleLoader__.load({
             const dispose = ctx.slots.register({ name: 'sidebar.workspaces', priority: -10 }, Entry)
             return () => { dispose() }
           }, [show])
-          const close = () => patch({ modal: null })
+          const close = () => patch({ modal: null, error: '' })
           const toggle = <span className="pw pw-switch">
             <Action label="项目视图" icon="layers" onClick={() => { setNative(false); reload() }}/>
           </span>
@@ -897,6 +1058,8 @@ window.__ModuleLoader__.load({
             {modal?.initial && <Editor {...modal} api={api} workspaces={workspaces} sessions={sessions}
               archivedSessions={archivedSessions} close={close}
               save={(project, revision, hidden) => save({ project, revision, hidden })}/>}
+            {modal?.assign && <AssignProject {...modal.assign} data={data} error={error}
+              close={close} assign={api.assign} edit={api.edit}/>}
             {modal?.folder && <RemoveWorkspace folder={modal.folder} close={close} remove={async id => {
               if (data.projects.some(p => !p.archived && p.folders.includes(id))) throw Error('此工作区已加入项目')
               await ctx.workspaces.delete(id)
