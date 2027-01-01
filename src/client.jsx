@@ -34,6 +34,7 @@ window.__ModuleLoader__.load({
       group: 'M3 4h6v5H3zM6 9v9h6m-6-5h6m2-2h7v4h-7zm0 6h7v4h-7z',
       chat: 'M21 11.5a8.5 8.5 0 0 1-8.5 8.5H8l-5 3 1.5-5.5A8.5 8.5 0 1 1 21 11.5Z',
       archive: 'M2 4h20v5H2zm2 5v11h16V9m-11 4h6',
+      unassign: 'M3 7V5a1 1 0 0 1 1-1h6l2.5 3H20a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 3h18M9 14h6',
       remove: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
       manage: 'M3 5l2 2 3-4M11 5h10M3 12l2 2 3-4m3 2h10M3 19l2 2 3-4m3 2h10',
     }
@@ -53,6 +54,10 @@ window.__ModuleLoader__.load({
 
     function AssignMenuIcon() {
       return <Icon name="folder" size={14}/>
+    }
+
+    function UnassignMenuIcon() {
+      return <Icon name="unassign" size={14}/>
     }
 
     function Mark({ project, large }) {
@@ -340,7 +345,7 @@ window.__ModuleLoader__.load({
           </div>
           <footer>
             {direct && <button className="pw-link" type="button" disabled={busy} onClick={() => choose(null)}>
-              <Icon name="remove"/>移出项目</button>}
+              <Icon name="unassign"/>取消归入</button>}
             <span className="pw-fill"/>
             <button className="pw-btn" type="button" disabled={busy} onClick={() => edit(emptyProject([sessionId]))}>新建项目…</button>
             <button className="pw-btn" type="button" disabled={busy} onClick={close}>取消</button>
@@ -652,28 +657,38 @@ window.__ModuleLoader__.load({
         const header = folder?.querySelector(':scope > .pw-line[data-row-key^="workspace:"]')
         const project = hit?.closest('[data-pw-project]')
         const projectId = project?.dataset.pwProject
+        const homeId = d.row.folder.workspaceId
+        const ownedBy = owner.get(d.row.id)
         let next = null, kind = null, targetId = '', hint = ''
         const titleOf = () => folder?.querySelector('.pw-main .pw-truncate')?.textContent || folder?.dataset.pwFolder || ''
+        const backHome = () => {
+          next = header || folder
+          kind = 'unassign'
+          hint = '取消归入，回到工作区「' + titleOf() + '」'
+        }
         if (folder && header?.contains(hit)) {
-          // A folder header is purely a workspace target: same or unavailable workspaces do nothing.
-          if (manager && folder.dataset.pwFolder !== d.row.folder.workspaceId && !unavailable(folder.dataset.pwFolder)) {
+          // A folder header targets its workspace. Direct sessions can return to their original workspace without moving anything.
+          if (ownedBy && folder.dataset.pwFolder === homeId) backHome()
+          else if (manager && folder.dataset.pwFolder !== homeId && !unavailable(folder.dataset.pwFolder)) {
             next = header
             kind = 'folder'
             targetId = folder.dataset.pwFolder
             hint = '移至工作区「' + titleOf() + '」'
           }
-        } else if (projectId && !d.source?.contains(hit) && owner.get(d.row.id) !== projectId) {
+        } else if (projectId && !d.source?.contains(hit) && ownedBy !== projectId) {
           // A small involuntary movement over the source row itself is not a drop.
           next = project.querySelector(':scope > .pw-line.pw-project')
           kind = 'group'
           targetId = projectId
           hint = '归入「' + (projects.find(p => p.id === projectId)?.name || '') + '」'
-        } else if (!project && folder && manager && folder.dataset.pwFolder !== d.row.folder.workspaceId &&
-          !unavailable(folder.dataset.pwFolder)) {
-          next = header || folder
-          kind = 'folder'
-          targetId = folder.dataset.pwFolder
-          hint = '移至工作区「' + titleOf() + '」'
+        } else if (!project && folder) {
+          if (ownedBy && folder.dataset.pwFolder === homeId) backHome()
+          else if (manager && folder.dataset.pwFolder !== homeId && !unavailable(folder.dataset.pwFolder)) {
+            next = header || folder
+            kind = 'folder'
+            targetId = folder.dataset.pwFolder
+            hint = '移至工作区「' + titleOf() + '」'
+          }
         }
         if (next && !area.contains(next)) { next = null; kind = null; targetId = ''; hint = '' }
         if (d.target === next && d.kind === kind && d.targetId === targetId) return
@@ -704,6 +719,7 @@ window.__ModuleLoader__.load({
         suppressClick(e.currentTarget)
         if (!d.target) return
         if (d.kind === 'group') return api.assign(d.row.id, d.targetId)
+        if (d.kind === 'unassign') return api.assign(d.row.id, null)
         manager?.open({ action: 'move', id: d.row.id, target: d.targetId,
           from: d.row.folder.workspaceId, title: d.row.title || d.row.displayTitle })
       }
@@ -959,7 +975,7 @@ window.__ModuleLoader__.load({
             try {
               await save({ action: 'assignSession', id, projectId })
               const name = projectId && state.data.projects.find(p => p.id === projectId)?.name
-              ctx.contextMenus.notify(name ? '已归入「' + name + '」' : '已移出项目', true)
+              ctx.contextMenus.notify(name ? '已归入「' + name + '」' : '已取消归入', true)
               return true
             } catch (e) {
               fail(e)
@@ -999,14 +1015,22 @@ window.__ModuleLoader__.load({
           create: path => ctx.workspaces.create({ path }),
         }
 
-        ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({
-          name: 'contextMenu.icon', key: 'project-workspace.assign',
-        }, AssignMenuIcon))
+        ctx.slots.inject('contextMenu.icon', () => {
+          const assign = ctx.slots.register({ name: 'contextMenu.icon', key: 'project-workspace.assign' }, AssignMenuIcon)
+          const unassign = ctx.slots.register({ name: 'contextMenu.icon', key: 'project-workspace.unassign' }, UnassignMenuIcon)
+          return () => { assign(); unassign() }
+        })
         ctx.effect(() => ctx.contextMenus.register({
           id: 'project-workspace.assign', target: 'session', order: 350,
           resolve({ sessionId, displayTitle }) {
-            return [{ id: 'pw-assign', label: '归入项目', icon: { key: 'project-workspace.assign' },
+            const actions = [{ id: 'pw-assign', label: '归入项目', icon: { key: 'project-workspace.assign' },
               run: () => api.chooseProject(sessionId, displayTitle) }]
+            const active = state.data?.projects.filter(p => !p.archived) || []
+            if (active.some(p => p.sessions.includes(sessionId))) {
+              actions.push({ id: 'pw-unassign', label: '取消归入', icon: { key: 'project-workspace.unassign' },
+                run: () => api.assign(sessionId, null) })
+            }
+            return actions
           },
         }))
 
