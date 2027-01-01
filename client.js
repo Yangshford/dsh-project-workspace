@@ -49,6 +49,9 @@ window.__ModuleLoader__.load({
             return React.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.8", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
                 React.createElement("path", { d: shapes[name] }));
         }
+        function AssignMenuIcon() {
+            return React.createElement(Icon, { name: "folder", size: 14 });
+        }
         function Mark({ project, large }) {
             return React.createElement("span", { className: 'pw-mark' + (large ? ' big' : ''), style: { '--tint': project.color } },
                 React.createElement(Icon, { name: project.icon, size: large ? 27 : 16 }));
@@ -1029,10 +1032,14 @@ window.__ModuleLoader__.load({
                     pick: () => window.__DSH_DIRECTORY_PICKER__?.pick?.() ?? ctx.uiWorkspace.pickDirectory(),
                     create: path => ctx.workspaces.create({ path }),
                 };
+                ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({
+                    name: 'contextMenu.icon', key: 'project-workspace.assign',
+                }, AssignMenuIcon));
                 ctx.effect(() => ctx.contextMenus.register({
                     id: 'project-workspace.assign', target: 'session', order: 350,
                     resolve({ sessionId, displayTitle }) {
-                        return [{ id: 'pw-assign', label: '归入项目', run: () => api.chooseProject(sessionId, displayTitle) }];
+                        return [{ id: 'pw-assign', label: '归入项目', icon: { key: 'project-workspace.assign' },
+                                run: () => api.chooseProject(sessionId, displayTitle) }];
                     },
                 }));
                 ctx.inject(['sessionManagement'], scope => {

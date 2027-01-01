@@ -51,6 +51,10 @@ window.__ModuleLoader__.load({
       </svg>
     }
 
+    function AssignMenuIcon() {
+      return <Icon name="folder" size={14}/>
+    }
+
     function Mark({ project, large }) {
       return <span className={'pw-mark' + (large ? ' big' : '')} style={{ '--tint': project.color }}>
         <Icon name={project.icon} size={large ? 27 : 16}/>
@@ -995,10 +999,14 @@ window.__ModuleLoader__.load({
           create: path => ctx.workspaces.create({ path }),
         }
 
+        ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({
+          name: 'contextMenu.icon', key: 'project-workspace.assign',
+        }, AssignMenuIcon))
         ctx.effect(() => ctx.contextMenus.register({
           id: 'project-workspace.assign', target: 'session', order: 350,
           resolve({ sessionId, displayTitle }) {
-            return [{ id: 'pw-assign', label: '归入项目', run: () => api.chooseProject(sessionId, displayTitle) }]
+            return [{ id: 'pw-assign', label: '归入项目', icon: { key: 'project-workspace.assign' },
+              run: () => api.chooseProject(sessionId, displayTitle) }]
           },
         }))
 
