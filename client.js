@@ -32,6 +32,7 @@ window.__ModuleLoader__.load({
             collapse: 'm6 4 6 5 6-5M6 20l6-5 6 5',
             expand: 'm6 9 6-5 6 5M6 15l6 5 6-5',
             group: 'M3 4h6v5H3zM6 9v9h6m-6-5h6m2-2h7v4h-7zm0 6h7v4h-7z',
+            chat: 'M21 11.5a8.5 8.5 0 0 1-8.5 8.5H8l-5 3 1.5-5.5A8.5 8.5 0 1 1 21 11.5Z',
             archive: 'M2 4h20v5H2zm2 5v11h16V9m-11 4h6',
             remove: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
             manage: 'M3 5l2 2 3-4M11 5h10M3 12l2 2 3-4m3 2h10M3 19l2 2 3-4m3 2h10',
@@ -54,7 +55,7 @@ window.__ModuleLoader__.load({
             return React.createElement("button", { type: "button", title: label, "aria-label": label, onClick: onClick, className: "pw-action", ...props },
                 React.createElement(Icon, { name: icon }));
         }
-        function Editor({ initial, data, workspaces, close, save, api }) {
+        function Editor({ initial, data, workspaces, sessions, archivedSessions, close, save, api }) {
             const dialog = useRef();
             const restoring = initial.archived;
             const [draft, set] = useState(initial);
@@ -65,19 +66,33 @@ window.__ModuleLoader__.load({
             const [listing, setListing] = useState(null);
             const update = fields => set(prev => ({ ...prev, ...fields }));
             const occupied = new Set(data.projects.filter(p => p.id !== draft.id && !p.archived).flatMap(p => p.folders));
+            const claimed = new Set(data.projects.filter(p => p.id !== draft.id && !p.archived).flatMap(p => p.sessions));
             const all = new Map([...extra, ...workspaces].map(w => [w.workspaceId, w]));
+            const places = new Map();
+            for (const workspace of all.values())
+                for (const id of workspace.sessionIds || [])
+                    places.set(id, workspace);
+            const sessionTitle = row => row.title || row.displayTitle || '新会话';
             const [hidden, setHidden] = useState(data.hidden);
             const [query, search] = useState('');
             const [reveal, showHidden] = useState(false);
+            const [sessionQuery, searchSessions] = useState('');
             const choices = [...all.keys()].filter(id => !draft.folders.includes(id) && !occupied.has(id) &&
                 (reveal || !hidden.includes(id)) && (all.get(id).title + ' ' + all.get(id).path).toLowerCase().includes(query.toLowerCase()));
+            const candidates = Object.values(sessions).filter(row => row && !row.blank && row.origin !== 'subagent' &&
+                row.origin !== 'side' && !draft.sessions.includes(row.id) && !claimed.has(row.id) && !archivedSessions.includes(row.id) &&
+                [sessionTitle(row), places.get(row.id)?.title, row.cwd].join(' ').toLowerCase().includes(sessionQuery.trim().toLowerCase()))
+                .sort((a, b) => b.updatedAt - a.updatedAt);
             useEffect(() => {
                 dialog.current.showModal();
                 dialog.current.querySelector('input').focus();
             }, []);
             function toggle(id) {
                 const folders = draft.folders.includes(id) ? draft.folders.filter(key => key !== id) : [...draft.folders, id];
-                update({ folders, primary: folders.includes(draft.primary) ? draft.primary : folders[0] });
+                update({ folders, primary: folders.includes(draft.primary) ? draft.primary : folders[0] || '' });
+            }
+            function toggleSession(id) {
+                update({ sessions: draft.sessions.includes(id) ? draft.sessions.filter(key => key !== id) : [...draft.sessions, id] });
             }
             async function run(task) {
                 setError('');
@@ -205,12 +220,41 @@ window.__ModuleLoader__.load({
                                             React.createElement("small", null, all.get(id).path))),
                                     React.createElement("button", { type: "button", className: "pw-link", onClick: () => setHidden(hidden.includes(id)
                                             ? hidden.filter(k => k !== id) : [...hidden, id]) }, hidden.includes(id) ? '取消隐藏' : '隐藏')))))),
-                        React.createElement(Model, { api: api, value: draft.model, change: model => update({ model }), fallback: "\u8DDF\u968F\u5168\u5C40\u6A21\u578B" }),
+                        React.createElement("div", { className: "pw-label" },
+                            React.createElement("strong", null, "\u5355\u72EC\u4F1A\u8BDD"),
+                            React.createElement("small", null,
+                                "\u5DF2\u9009 ",
+                                draft.sessions.length,
+                                " \u6761 \u00B7 \u4FDD\u7559\u539F\u5DE5\u4F5C\u533A\uFF0C\u4EC5\u8C03\u6574\u5F52\u7EC4")),
+                        !!draft.sessions.length && React.createElement("div", { className: "pw-folders" }, draft.sessions.map(id => {
+                            const row = sessions[id];
+                            const title = row ? sessionTitle(row) : '会话已失效';
+                            const place = row && (places.get(id)?.title || row.cwd || '');
+                            return React.createElement("div", { className: "pw-choice", key: id },
+                                React.createElement("span", { className: "pw-fill" },
+                                    React.createElement("b", null, title),
+                                    place && React.createElement("small", { title: place }, place)),
+                                React.createElement("button", { type: "button", className: "pw-link", "aria-label": '移出单独会话 ' + title, onClick: () => toggleSession(id) }, "\u79FB\u9664"));
+                        })),
+                        React.createElement("details", { className: "pw-candidates" },
+                            React.createElement("summary", null,
+                                "\u6DFB\u52A0\u5DF2\u6709\u4F1A\u8BDD \u00B7 ",
+                                candidates.length),
+                            React.createElement("div", { className: "pw-add" },
+                                React.createElement("input", { "aria-label": "\u7B5B\u9009\u4F1A\u8BDD", placeholder: "\u6309\u6807\u9898\u6216\u5DE5\u4F5C\u533A\u7B5B\u9009", value: sessionQuery, onChange: e => searchSessions(e.target.value), onKeyDown: e => { if (e.key === 'Enter')
+                                        e.preventDefault(); } })),
+                            React.createElement("div", { className: "pw-folders" }, candidates.map(row => React.createElement("div", { className: "pw-choice", key: row.id },
+                                React.createElement("label", null,
+                                    React.createElement("input", { type: "checkbox", checked: false, onChange: () => toggleSession(row.id) }),
+                                    React.createElement("span", { className: "pw-fill" },
+                                        React.createElement("b", null, sessionTitle(row)),
+                                        React.createElement("small", null, places.get(row.id)?.title || row.cwd || '无工作区'))))))),
+                        !!draft.folders.length && React.createElement(Model, { api: api, value: draft.model, change: model => update({ model }), fallback: "\u8DDF\u968F\u5168\u5C40\u6A21\u578B" }),
                         React.createElement("label", { className: "pw-share" },
                             React.createElement("span", null,
                                 React.createElement("b", null, "\u5171\u4EAB\u9879\u76EE\u5199\u5165\u6743\u9650"),
-                                React.createElement("small", null, draft.shared ? '项目内已有和新建会话均可在工作区写入模式下修改所选目录。' : '仅分组显示，会话沿用各自的工作区权限。')),
-                            React.createElement("input", { type: "checkbox", role: "switch", checked: draft.shared, onChange: e => update({ shared: e.target.checked }) }))),
+                                React.createElement("small", null, !draft.folders.length ? '单独会话只改变归组，不改变工作区或写入权限。' : draft.shared ? '项目内已有和新建会话均可在工作区写入模式下修改所选目录。' : '仅分组显示，会话沿用各自的工作区权限。')),
+                            React.createElement("input", { type: "checkbox", role: "switch", checked: !!draft.folders.length && draft.shared, disabled: !draft.folders.length, onChange: e => update({ shared: e.target.checked }) }))),
                     error && React.createElement("div", { className: "pw-error", role: "alert" }, error),
                     React.createElement("footer", null,
                         draft.id && !restoring && React.createElement("button", { className: "pw-link", type: "button", disabled: busy, onClick: () => submit(true) },
@@ -218,7 +262,7 @@ window.__ModuleLoader__.load({
                             "\u5F52\u6863\u9879\u76EE"),
                         React.createElement("span", { className: "pw-fill" }),
                         React.createElement("button", { className: "pw-btn", type: "button", disabled: busy, onClick: close }, "\u53D6\u6D88"),
-                        React.createElement("button", { className: "pw-btn accent", disabled: busy || !!listing || !draft.name.trim() || !draft.folders.length || !!path.trim() }, restoring ? '确认恢复' : draft.id ? '保存更改' : '创建项目'))));
+                        React.createElement("button", { className: "pw-btn accent", disabled: busy || !!listing || !draft.name.trim() || (!draft.folders.length && !draft.sessions.length) || !!path.trim() }, restoring ? '确认恢复' : draft.id ? '保存更改' : '创建项目'))));
         }
         function age(timestamp) {
             const minutes = Math.floor((Date.now() - timestamp) / 60000);
@@ -367,6 +411,12 @@ window.__ModuleLoader__.load({
             const projects = data.projects.filter(p => !p.archived);
             const folders = new Map(workspaces.items.map(w => [w.workspaceId, w]));
             const assigned = new Set(projects.flatMap(p => p.folders));
+            // Directly assigned sessions leave their folder listing and render under the project.
+            const owner = new Map(projects.flatMap(p => p.sessions.map(id => [id, p.id])));
+            const home = new Map();
+            for (const workspace of workspaces.items)
+                for (const id of workspace.sessionIds || [])
+                    home.set(id, workspace);
             const folderPins = pinRanks(data.pinnedFolders);
             const loose = workspaces.items.filter(w => !assigned.has(w.workspaceId))
                 .sort((a, b) => folderPins.compare(a.workspaceId, b.workspaceId));
@@ -394,13 +444,28 @@ window.__ModuleLoader__.load({
             function entries(id, project) {
                 const folder = folders.get(id);
                 const match = matches([project?.name, folder?.title, folder?.path].join(' '));
-                const rows = (folder?.sessionIds || []).map(sid => sessions.byId[sid]).filter(row => row && !hidden.has(row.id) && row.origin !== 'subagent' && row.origin !== 'side' &&
+                const rows = (folder?.sessionIds || []).map(sid => sessions.byId[sid]).filter(row => row && !owner.has(row.id) && !hidden.has(row.id) && row.origin !== 'subagent' && row.origin !== 'side' &&
                     (!row.blank || current === row.id || row.running || pinned.has(row.id)) && (match || matches(row.title || row.displayTitle || ''))).map(row => {
                     const status = statuses.get(row.id);
-                    return { ...row, folder, running: status?.running ?? row.running,
+                    return { ...row, folder, bucket: id, running: status?.running ?? row.running,
                         completionUnread: status?.completionUnread, pendingInteraction: status?.pendingInteraction };
                 }).sort(order);
                 return { id, folder, rows, visible: match || rows.length };
+            }
+            function directRows(project) {
+                const match = matches(project.name);
+                const rows = project.sessions.map(id => {
+                    const row = sessions.byId[id];
+                    if (!row || hidden.has(row.id) || row.origin === 'subagent' || row.origin === 'side')
+                        return null;
+                    if (row.blank && current !== row.id && !row.running && !pinned.has(row.id))
+                        return null;
+                    const folder = home.get(row.id) || { workspaceId: undefined, title: '未关联工作区', path: row.cwd || '' };
+                    const status = statuses.get(row.id);
+                    return { ...row, folder, bucket: project.id + ':sessions', running: status?.running ?? row.running,
+                        completionUnread: status?.completionUnread, pendingInteraction: status?.pendingInteraction };
+                }).filter(Boolean);
+                return (query && !match ? rows.filter(row => matches(row.title || row.displayTitle || '')) : rows).sort(order);
             }
             function badges(rows, keys) {
                 return [['pendingInteraction', '待审批'], ['running', '运行中'], ['completionUnread', '未读']].map(([flag, label]) => {
@@ -410,8 +475,9 @@ window.__ModuleLoader__.load({
                     const title = label + ' · ' + items.length;
                     return React.createElement("button", { type: "button", className: 'pw-status ' + flag, key: flag, title: title, "aria-label": title, onClick: () => {
                             const row = items[0];
-                            for (const key of [...keys, row.folder.workspaceId])
-                                setLevel(key, 2);
+                            for (const key of [...keys, row.folder.workspaceId, row.bucket])
+                                if (key)
+                                    setLevel(key, 2);
                             api.open(row.id);
                             requestAnimationFrame(() => document.querySelector('.pw-tree [data-session-id="' + CSS.escape(row.id) + '"]')
                                 ?.scrollIntoView({ block: 'nearest' }));
@@ -433,7 +499,7 @@ window.__ModuleLoader__.load({
             // Folder wrappers cover their sessions, empty state and “show all” row.
             const moving = useRef(null);
             function startSessionDrag(e, row) {
-                if (!manager || row.blank || e.button !== 0 || e.pointerType === 'touch')
+                if ((!manager && !projects.length) || row.blank || e.button !== 0 || e.pointerType === 'touch')
                     return;
                 e.currentTarget.setPointerCapture(e.pointerId);
                 moving.current = { row, x: e.clientX, y: e.clientY };
@@ -450,14 +516,35 @@ window.__ModuleLoader__.load({
                 if (e.clientY > bounds.bottom - 22)
                     area.scrollTop += 12;
                 const hit = document.elementFromPoint(e.clientX, e.clientY);
-                const target = hit?.closest('[data-pw-folder]');
-                const next = target && area.contains(target) && target.dataset.pwFolder !== d.row.folder.workspaceId &&
-                    !unavailable(target.dataset.pwFolder) ? target : null;
-                if (d.target === next)
+                const folder = hit?.closest('[data-pw-folder]');
+                const group = hit?.closest('[data-pw-group]');
+                // Folders migrate workspaces; project headers, the direct bucket and
+                // session-only projects assign. A folder inside a project keeps its own role.
+                let next = null;
+                let kind = null;
+                if (folder && (!group || group === folder || group.contains(folder))) {
+                    if (manager && folder.dataset.pwFolder !== d.row.folder.workspaceId && !unavailable(folder.dataset.pwFolder)) {
+                        next = folder;
+                        kind = 'folder';
+                    }
+                }
+                else if (group && owner.get(d.row.id) !== group.dataset.pwGroup) {
+                    next = group;
+                    kind = 'group';
+                }
+                if (next && !area.contains(next))
+                    next = null;
+                if (d.target === next && d.kind === kind)
                     return;
                 d.target?.classList.remove('pw-drop');
+                d.target?.removeAttribute('data-pw-hint');
                 d.target = next;
-                next?.classList.add('pw-drop');
+                d.kind = kind;
+                if (!next)
+                    return;
+                if (kind === 'group')
+                    next.dataset.pwHint = '归入「' + (projects.find(p => p.id === next.dataset.pwGroup)?.name || '') + '」';
+                next.classList.add('pw-drop');
             }
             function finishSession(e) {
                 const d = moving.current;
@@ -465,23 +552,26 @@ window.__ModuleLoader__.load({
                     trackSession(e);
                 moving.current = null;
                 d?.target?.classList.remove('pw-drop');
+                d?.target?.removeAttribute('data-pw-hint');
                 if (!d?.active || e.type !== 'pointerup')
                     return;
                 suppressClick(e.currentTarget);
                 if (!d.target)
                     return;
+                if (d.kind === 'group')
+                    return api.assign(d.row.id, d.target.dataset.pwGroup);
                 manager?.open({ action: 'move', id: d.row.id, target: d.target.dataset.pwFolder,
                     from: d.row.folder.workspaceId, title: d.row.title || d.row.displayTitle });
             }
-            function sessionRows(key, rows, showFolder) {
+            function sessionRows(key, rows, showFolder, targets = showFolder) {
                 const all = level(key) === 2;
                 const limit = 5 + rows.filter(row => pinned.has(row.id)).length;
                 return React.createElement(React.Fragment, null,
                     (all ? rows : rows.slice(0, limit)).map(row => {
                         visible.push(row);
                         const title = row.blank ? '新会话' : row.title || row.displayTitle || '未命名';
-                        return React.createElement("div", { className: "pw-line pw-chat", "data-session-id": row.id, "data-row-key": 'session:' + row.id, "data-pw-folder": showFolder ? row.folder.workspaceId : undefined, key: row.id, onContextMenu: e => api.menu(e, row) },
-                            React.createElement("button", { type: "button", className: "pw-session", "data-movable": manager && !row.blank ? '' : undefined, onPointerDown: e => startSessionDrag(e, row), onPointerMove: trackSession, onPointerUp: finishSession, onPointerCancel: finishSession, onLostPointerCapture: finishSession, "aria-current": current === row.id ? 'page' : undefined, title: title + ' · ' + row.folder.path, onClick: () => api.open(row.id) },
+                        return React.createElement("div", { className: "pw-line pw-chat", "data-session-id": row.id, "data-row-key": 'session:' + row.id, "data-pw-folder": targets ? row.folder.workspaceId : undefined, key: row.id, onContextMenu: e => api.menu(e, row) },
+                            React.createElement("button", { type: "button", className: "pw-session", "data-movable": !row.blank && (manager || projects.length) ? '' : undefined, onPointerDown: e => startSessionDrag(e, row), onPointerMove: trackSession, onPointerUp: finishSession, onPointerCancel: finishSession, onLostPointerCapture: finishSession, "aria-current": current === row.id ? 'page' : undefined, title: title + (row.folder.path ? ' · ' + row.folder.path : ''), onClick: () => api.open(row.id) },
                                 React.createElement("span", { className: "pw-fill pw-truncate" }, title),
                                 showFolder && React.createElement("small", { className: "pw-tag pw-truncate" }, row.folder.title),
                                 React.createElement("small", null, age(row.updatedAt))),
@@ -509,6 +599,18 @@ window.__ModuleLoader__.load({
                         !project && React.createElement(Action, { icon: "remove", label: '移除工作区 ' + title, onClick: () => api.remove(folder) }),
                         !unavailable(id) && React.createElement(Action, { icon: "plus", label: '在 ' + title + ' 新建会话', onClick: () => api.start(id) })),
                     !!level(id) && React.createElement("div", { className: project ? undefined : 'pw-branch' }, sessionRows(id, rows, false)));
+            }
+            function directGroup(project, rows) {
+                if (!rows.length)
+                    return null;
+                const key = project.id + ':sessions';
+                return React.createElement("div", { key: key, className: "pw-folder pw-direct", "data-pw-group": project.id },
+                    React.createElement("div", { className: "pw-line", "data-row-key": key },
+                        React.createElement("span", { className: "pw-main pw-direct-title" },
+                            React.createElement(Mark, { project: { icon: 'chat', color: 'var(--muted)' } }),
+                            React.createElement("span", { className: "pw-truncate" }, "\u5355\u72EC\u4F1A\u8BDD")),
+                        badges(rows, [key])),
+                    React.createElement("div", { className: "pw-branch" }, sessionRows(key, rows, true, false)));
             }
             const zone = (pinned, before) => ({ 'data-pw-zone': pinned ? 'pin' : 'normal', 'data-before': before });
             function startDrag(e, p) {
@@ -560,28 +662,33 @@ window.__ModuleLoader__.load({
                 const key = pinned ? 'pinned' : 'projects';
                 const list = projects.filter(p => p.pinned === pinned).map(p => {
                     const folders = closed[key] && !query ? [] : p.folders.map(id => entries(id, p)).filter(f => f.visible);
-                    return { p, folders };
-                }).filter(item => !query || item.folders.length);
+                    const direct = closed[key] && !query ? [] : directRows(p);
+                    return { p, folders, direct };
+                }).filter(item => !query || item.folders.length || item.direct.length);
                 if (!list.length && (pinned || !projects.length || query))
                     return null;
                 return React.createElement("div", { className: "pw-section", ...zone(pinned) },
                     heading(key, pinned ? '置顶' : '项目', list.length),
                     !closed[key] && list.map(renderProject));
             }
-            function renderProject({ p, folders }) {
+            function renderProject({ p, folders, direct }) {
                 const pinned = p.pinned;
                 folders.sort((a, b) => folderPins.compare(a.id, b.id));
-                const rows = folders.flatMap(f => f.rows).sort(order);
+                const rows = [...folders.flatMap(f => f.rows), ...direct].sort(order);
                 return React.createElement("section", { key: p.id, style: { '--tint': p.color }, "data-pw-folder": p.folders.length === 1 && !unavailable(p.primary) ? p.primary : undefined },
-                    React.createElement("div", { className: "pw-line pw-project", "data-row-key": 'workspace:' + p.primary, "data-pw-folder": p.folders.length > 1 && !unavailable(p.primary) && folders.some(f => f.id === p.primary) ? p.primary : undefined, "data-pw-hint": p.folders.length > 1 ? '移至主目录 · ' + folders.find(f => f.id === p.primary)?.folder?.title : undefined, ...zone(pinned, p.id) },
+                    React.createElement("div", { className: "pw-line pw-project", "data-row-key": 'workspace:' + (p.primary || p.id), "data-pw-group": p.id, ...zone(pinned, p.id) },
                         React.createElement("button", { type: "button", className: "pw-main", title: p.name, "aria-expanded": !!level(p.id), onPointerDown: e => startDrag(e, p), onPointerMove: trackDrag, onPointerUp: endDrag, onPointerCancel: endDrag, onClick: () => setLevel(p.id, level(p.id) ? 0 : 1) },
                             React.createElement(Mark, { project: p }),
                             React.createElement("strong", { className: "pw-truncate" }, p.name)),
                         badges(rows, [p.id]),
                         React.createElement(Action, { label: (pinned ? '取消置顶 ' : '置顶 ') + p.name, icon: "pin", "aria-pressed": pinned, onClick: () => api.update({ action: 'move', id: p.id, pinned: !pinned }) }),
                         React.createElement(Action, { label: '编辑 ' + p.name, icon: "edit", onClick: () => api.edit(p) }),
-                        React.createElement(Action, { label: '在 ' + p.name + ' 主目录新建会话', icon: "plus", onClick: () => api.start(p.primary), disabled: unavailable(p.primary) })),
-                    !!level(p.id) && React.createElement("div", { className: "pw-branch" }, grouped && p.folders.length > 1 ? folders.map(f => folderRow(f, p)) : sessionRows(p.id, rows, p.folders.length > 1)));
+                        !!p.folders.length && React.createElement(Action, { label: '在 ' + p.name + ' 主目录新建会话', icon: "plus", onClick: () => api.start(p.primary), disabled: unavailable(p.primary) })),
+                    !!level(p.id) && React.createElement("div", { className: "pw-branch", "data-pw-group": !p.folders.length ? p.id : undefined }, grouped && p.folders.length > 1
+                        ? React.createElement(React.Fragment, null,
+                            folders.map(f => folderRow(f, p)),
+                            directGroup(p, direct))
+                        : sessionRows(p.id, rows, p.folders.length > 1)));
             }
             const rest = closed.tree ? [] : loose.map(w => entries(w.workspaceId)).filter(f => f.visible);
             const top = !closed.tree && section(true), other = !closed.tree && section(false);
@@ -680,9 +787,20 @@ window.__ModuleLoader__.load({
                 };
                 const api = {
                     update: payload => save(payload).catch(fail),
+                    assign: async (id, projectId) => {
+                        try {
+                            await save({ action: 'assignSession', id, projectId });
+                            const name = projectId && state.data.projects.find(p => p.id === projectId)?.name;
+                            ctx.contextMenus.notify(name ? '已归入「' + name + '」' : '已移出项目', true);
+                        }
+                        catch (e) {
+                            fail(e);
+                            ctx.contextMenus.notify(e.message);
+                        }
+                    },
                     remove: folder => patch({ modal: { folder } }),
                     refreshTitle: id => ctx.sessions.refreshProjections(id).catch(() => { }),
-                    edit: initial => patch({ modal: { initial: initial || { name: '', folders: [], icon: 'folder',
+                    edit: initial => patch({ modal: { initial: initial || { name: '', folders: [], primary: '', sessions: [], icon: 'folder',
                                 color: palette[0], pinned: false, shared: true }, data: state.data } }),
                     models: () => ctx.remote.models.catalog(),
                     start: async (workspaceId) => {
@@ -720,6 +838,27 @@ window.__ModuleLoader__.load({
                     pick: () => window.__DSH_DIRECTORY_PICKER__?.pick?.() ?? ctx.uiWorkspace.pickDirectory(),
                     create: path => ctx.workspaces.create({ path }),
                 };
+                ctx.effect(() => ctx.contextMenus.register({
+                    id: 'project-workspace.assign', target: 'session', order: 350,
+                    resolve({ sessionId }) {
+                        const data = state.data;
+                        if (!data)
+                            return [];
+                        const active = data.projects.filter(p => !p.archived);
+                        const direct = active.find(p => p.sessions.includes(sessionId))?.id;
+                        const actions = active.map(p => ({
+                            id: 'pw-assign:' + p.id, label: p.name + (p.id === direct ? ' · 当前' : ''), disabled: p.id === direct,
+                            run: () => api.assign(sessionId, p.id),
+                        }));
+                        if (direct)
+                            actions.push({ id: 'pw-unassign', label: '移出项目', separatorBefore: true,
+                                run: () => api.assign(sessionId, null) });
+                        actions.push({ id: 'pw-new-project', label: '新建项目…', separatorBefore: actions.length > 0,
+                            run: () => api.edit({ name: '', folders: [], primary: '', sessions: [sessionId], icon: 'folder', color: palette[0],
+                                pinned: false, shared: true }) });
+                        return [{ id: 'pw-assign', label: '归入项目', children: actions }];
+                    },
+                }));
                 ctx.inject(['sessionManagement'], scope => {
                     patch({ manager: scope.sessionManagement });
                     scope.effect(() => () => patch({ manager: null }));
@@ -732,9 +871,11 @@ window.__ModuleLoader__.load({
                     const { data, manager } = useStore();
                     return data && React.createElement(Tree, { api, manager, workspaces, sessions, statuses, bindScrollerRef, data });
                 }
-                function Controls({ wide, useWorkspaces }) {
+                function Controls({ wide, useWorkspaces, useSessions }) {
                     const { data, error, modal } = useStore();
                     const workspaces = useWorkspaces(s => s.items);
+                    const sessions = useSessions(s => s.byId);
+                    const archivedSessions = useWorkspaces(s => s.archivedSessionIds);
                     const anchor = useRef();
                     const [header, setHeader] = useState(null);
                     const [native, setNative] = usePreference('native', false);
@@ -774,7 +915,7 @@ window.__ModuleLoader__.load({
                         error && wide && React.createElement("button", { type: "button", className: "pw pw-error", onClick: reload },
                             error,
                             " \u00B7 \u91CD\u8BD5"),
-                        modal?.initial && React.createElement(Editor, { ...modal, api: api, workspaces: workspaces, close: close, save: (project, revision, hidden) => save({ project, revision, hidden }) }),
+                        modal?.initial && React.createElement(Editor, { ...modal, api: api, workspaces: workspaces, sessions: sessions, archivedSessions: archivedSessions, close: close, save: (project, revision, hidden) => save({ project, revision, hidden }) }),
                         modal?.folder && React.createElement(RemoveWorkspace, { folder: modal.folder, close: close, remove: async (id) => {
                                 if (data.projects.some(p => !p.archived && p.folders.includes(id)))
                                     throw Error('此工作区已加入项目');
@@ -809,9 +950,8 @@ window.__ModuleLoader__.load({
                                 React.createElement(Mark, { project: p }),
                                 React.createElement("span", { className: "pw-fill" },
                                     React.createElement("b", { title: p.name }, p.name),
-                                    React.createElement("small", null,
-                                        p.folders.length,
-                                        " \u4E2A\u6587\u4EF6\u5939")),
+                                    React.createElement("small", null, [p.folders.length && p.folders.length + ' 个文件夹',
+                                        p.sessions.length && p.sessions.length + ' 条单独会话'].filter(Boolean).join(' · ') || '空项目')),
                                 React.createElement("button", { type: "button", className: "pw-btn", "aria-label": '恢复项目 ' + p.name, onClick: () => api.edit({ ...p, shared: false }) }, "\u6062\u590D"))))),
                         error && React.createElement("p", { role: "alert" }, error));
                 }

@@ -23,7 +23,7 @@ exports.apply = ctx => {
     const timer = setInterval(() => {
       const policies = []
       for (const workspace of ctx.workspaceRegistry.list()) {
-        if (!started && directory(ctx, workspace).endsWith('/desktop') && workspace.sessionIds.length) {
+        if (!started && /[\\/]desktop$/.test(directory(ctx, workspace)) && workspace.sessionIds.length) {
           started = true
           seedExamples(ctx, workspace).catch(e => console.error('FIXTURE_ERROR', e))
         }

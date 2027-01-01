@@ -30,6 +30,7 @@ window.__ModuleLoader__.load({
       collapse: 'm6 4 6 5 6-5M6 20l6-5 6 5',
       expand: 'm6 9 6-5 6 5M6 15l6 5 6-5',
       group: 'M3 4h6v5H3zM6 9v9h6m-6-5h6m2-2h7v4h-7zm0 6h7v4h-7z',
+      chat: 'M21 11.5a8.5 8.5 0 0 1-8.5 8.5H8l-5 3 1.5-5.5A8.5 8.5 0 1 1 21 11.5Z',
       archive: 'M2 4h20v5H2zm2 5v11h16V9m-11 4h6',
       remove: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
       manage: 'M3 5l2 2 3-4M11 5h10M3 12l2 2 3-4m3 2h10M3 19l2 2 3-4m3 2h10',
@@ -59,7 +60,7 @@ window.__ModuleLoader__.load({
         className="pw-action" {...props}><Icon name={icon}/></button>
     }
 
-    function Editor({ initial, data, workspaces, close, save, api }) {
+    function Editor({ initial, data, workspaces, sessions, archivedSessions, close, save, api }) {
       const dialog = useRef()
       const restoring = initial.archived
       const [draft, set] = useState(initial)
@@ -70,12 +71,21 @@ window.__ModuleLoader__.load({
       const [listing, setListing] = useState(null)
       const update = fields => set(prev => ({ ...prev, ...fields }))
       const occupied = new Set(data.projects.filter(p => p.id !== draft.id && !p.archived).flatMap(p => p.folders))
+      const claimed = new Set(data.projects.filter(p => p.id !== draft.id && !p.archived).flatMap(p => p.sessions))
       const all = new Map([...extra, ...workspaces].map(w => [w.workspaceId, w]))
+      const places = new Map()
+      for (const workspace of all.values()) for (const id of workspace.sessionIds || []) places.set(id, workspace)
+      const sessionTitle = row => row.title || row.displayTitle || '新会话'
       const [hidden, setHidden] = useState(data.hidden)
       const [query, search] = useState('')
       const [reveal, showHidden] = useState(false)
+      const [sessionQuery, searchSessions] = useState('')
       const choices = [...all.keys()].filter(id => !draft.folders.includes(id) && !occupied.has(id) &&
         (reveal || !hidden.includes(id)) && (all.get(id).title + ' ' + all.get(id).path).toLowerCase().includes(query.toLowerCase()))
+      const candidates = Object.values(sessions).filter(row => row && !row.blank && row.origin !== 'subagent' &&
+        row.origin !== 'side' && !draft.sessions.includes(row.id) && !claimed.has(row.id) && !archivedSessions.includes(row.id) &&
+        [sessionTitle(row), places.get(row.id)?.title, row.cwd].join(' ').toLowerCase().includes(sessionQuery.trim().toLowerCase()))
+        .sort((a, b) => b.updatedAt - a.updatedAt)
       useEffect(() => {
         dialog.current.showModal()
         dialog.current.querySelector('input').focus()
@@ -83,7 +93,11 @@ window.__ModuleLoader__.load({
 
       function toggle(id) {
         const folders = draft.folders.includes(id) ? draft.folders.filter(key => key !== id) : [...draft.folders, id]
-        update({ folders, primary: folders.includes(draft.primary) ? draft.primary : folders[0] })
+        update({ folders, primary: folders.includes(draft.primary) ? draft.primary : folders[0] || '' })
+      }
+
+      function toggleSession(id) {
+        update({ sessions: draft.sessions.includes(id) ? draft.sessions.filter(key => key !== id) : [...draft.sessions, id] })
       }
 
       async function run(task) {
@@ -213,10 +227,33 @@ window.__ModuleLoader__.load({
               </div>)}</div>
             </details>
             </>}
-            <Model api={api} value={draft.model} change={model => update({ model })} fallback="跟随全局模型"/>
+            <div className="pw-label"><strong>单独会话</strong><small>已选 {draft.sessions.length} 条 · 保留原工作区，仅调整归组</small></div>
+            {!!draft.sessions.length && <div className="pw-folders">
+              {draft.sessions.map(id => {
+                const row = sessions[id]
+                const title = row ? sessionTitle(row) : '会话已失效'
+                const place = row && (places.get(id)?.title || row.cwd || '')
+                return <div className="pw-choice" key={id}>
+                  <span className="pw-fill"><b>{title}</b>{place && <small title={place}>{place}</small>}</span>
+                  <button type="button" className="pw-link" aria-label={'移出单独会话 ' + title} onClick={() => toggleSession(id)}>移除</button>
+                </div>
+              })}
+            </div>}
+            <details className="pw-candidates">
+              <summary>添加已有会话 · {candidates.length}</summary>
+              <div className="pw-add">
+                <input aria-label="筛选会话" placeholder="按标题或工作区筛选" value={sessionQuery}
+                  onChange={e => searchSessions(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }}/>
+              </div>
+              <div className="pw-folders">{candidates.map(row => <div className="pw-choice" key={row.id}>
+                <label><input type="checkbox" checked={false} onChange={() => toggleSession(row.id)}/>
+                  <span className="pw-fill"><b>{sessionTitle(row)}</b><small>{places.get(row.id)?.title || row.cwd || '无工作区'}</small></span></label>
+              </div>)}</div>
+            </details>
+            {!!draft.folders.length && <Model api={api} value={draft.model} change={model => update({ model })} fallback="跟随全局模型"/>}
             <label className="pw-share"><span><b>共享项目写入权限</b>
-              <small>{draft.shared ? '项目内已有和新建会话均可在工作区写入模式下修改所选目录。' : '仅分组显示，会话沿用各自的工作区权限。'}</small></span>
-              <input type="checkbox" role="switch" checked={draft.shared} onChange={e => update({ shared: e.target.checked })}/>
+              <small>{!draft.folders.length ? '单独会话只改变归组，不改变工作区或写入权限。' : draft.shared ? '项目内已有和新建会话均可在工作区写入模式下修改所选目录。' : '仅分组显示，会话沿用各自的工作区权限。'}</small></span>
+              <input type="checkbox" role="switch" checked={!!draft.folders.length && draft.shared} disabled={!draft.folders.length} onChange={e => update({ shared: e.target.checked })}/>
             </label>
           </fieldset>
           {error && <div className="pw-error" role="alert">{error}</div>}
@@ -225,7 +262,7 @@ window.__ModuleLoader__.load({
               onClick={() => submit(true)}><Icon name="archive"/>归档项目</button>}
             <span className="pw-fill"/>
             <button className="pw-btn" type="button" disabled={busy} onClick={close}>取消</button>
-            <button className="pw-btn accent" disabled={busy || !!listing || !draft.name.trim() || !draft.folders.length || !!path.trim()}>
+            <button className="pw-btn accent" disabled={busy || !!listing || !draft.name.trim() || (!draft.folders.length && !draft.sessions.length) || !!path.trim()}>
               {restoring ? '确认恢复' : draft.id ? '保存更改' : '创建项目'}
             </button>
           </footer>
@@ -369,6 +406,10 @@ window.__ModuleLoader__.load({
       const projects = data.projects.filter(p => !p.archived)
       const folders = new Map(workspaces.items.map(w => [w.workspaceId, w]))
       const assigned = new Set(projects.flatMap(p => p.folders))
+      // Directly assigned sessions leave their folder listing and render under the project.
+      const owner = new Map(projects.flatMap(p => p.sessions.map(id => [id, p.id])))
+      const home = new Map()
+      for (const workspace of workspaces.items) for (const id of workspace.sessionIds || []) home.set(id, workspace)
       const folderPins = pinRanks(data.pinnedFolders)
       const loose = workspaces.items.filter(w => !assigned.has(w.workspaceId))
         .sort((a, b) => folderPins.compare(a.workspaceId, b.workspaceId))
@@ -398,14 +439,28 @@ window.__ModuleLoader__.load({
         const folder = folders.get(id)
         const match = matches([project?.name, folder?.title, folder?.path].join(' '))
         const rows = (folder?.sessionIds || []).map(sid => sessions.byId[sid]).filter(row =>
-          row && !hidden.has(row.id) && row.origin !== 'subagent' && row.origin !== 'side' &&
+          row && !owner.has(row.id) && !hidden.has(row.id) && row.origin !== 'subagent' && row.origin !== 'side' &&
           (!row.blank || current === row.id || row.running || pinned.has(row.id)) && (match || matches(row.title || row.displayTitle || ''))
         ).map(row => {
           const status = statuses.get(row.id)
-          return { ...row, folder, running: status?.running ?? row.running,
+          return { ...row, folder, bucket: id, running: status?.running ?? row.running,
             completionUnread: status?.completionUnread, pendingInteraction: status?.pendingInteraction }
         }).sort(order)
         return { id, folder, rows, visible: match || rows.length }
+      }
+
+      function directRows(project) {
+        const match = matches(project.name)
+        const rows = project.sessions.map(id => {
+          const row = sessions.byId[id]
+          if (!row || hidden.has(row.id) || row.origin === 'subagent' || row.origin === 'side') return null
+          if (row.blank && current !== row.id && !row.running && !pinned.has(row.id)) return null
+          const folder = home.get(row.id) || { workspaceId: undefined, title: '未关联工作区', path: row.cwd || '' }
+          const status = statuses.get(row.id)
+          return { ...row, folder, bucket: project.id + ':sessions', running: status?.running ?? row.running,
+            completionUnread: status?.completionUnread, pendingInteraction: status?.pendingInteraction }
+        }).filter(Boolean)
+        return (query && !match ? rows.filter(row => matches(row.title || row.displayTitle || '')) : rows).sort(order)
       }
 
       function badges(rows, keys) {
@@ -416,7 +471,7 @@ window.__ModuleLoader__.load({
           return <button type="button" className={'pw-status ' + flag} key={flag} title={title} aria-label={title}
             onClick={() => {
               const row = items[0]
-              for (const key of [...keys, row.folder.workspaceId]) setLevel(key, 2)
+              for (const key of [...keys, row.folder.workspaceId, row.bucket]) if (key) setLevel(key, 2)
               api.open(row.id)
               requestAnimationFrame(() => document.querySelector('.pw-tree [data-session-id="' + CSS.escape(row.id) + '"]')
                 ?.scrollIntoView({ block: 'nearest' }))
@@ -436,7 +491,7 @@ window.__ModuleLoader__.load({
       // Folder wrappers cover their sessions, empty state and “show all” row.
       const moving = useRef(null)
       function startSessionDrag(e, row) {
-        if (!manager || row.blank || e.button !== 0 || e.pointerType === 'touch') return
+        if ((!manager && !projects.length) || row.blank || e.button !== 0 || e.pointerType === 'touch') return
         e.currentTarget.setPointerCapture(e.pointerId)
         moving.current = { row, x: e.clientX, y: e.clientY }
       }
@@ -449,27 +504,46 @@ window.__ModuleLoader__.load({
         if (e.clientY < bounds.top + 22) area.scrollTop -= 12
         if (e.clientY > bounds.bottom - 22) area.scrollTop += 12
         const hit = document.elementFromPoint(e.clientX, e.clientY)
-        const target = hit?.closest('[data-pw-folder]')
-        const next = target && area.contains(target) && target.dataset.pwFolder !== d.row.folder.workspaceId &&
-          !unavailable(target.dataset.pwFolder) ? target : null
-        if (d.target === next) return
+        const folder = hit?.closest('[data-pw-folder]')
+        const group = hit?.closest('[data-pw-group]')
+        // Folders migrate workspaces; project headers, the direct bucket and
+        // session-only projects assign. A folder inside a project keeps its own role.
+        let next = null
+        let kind = null
+        if (folder && (!group || group === folder || group.contains(folder))) {
+          if (manager && folder.dataset.pwFolder !== d.row.folder.workspaceId && !unavailable(folder.dataset.pwFolder)) {
+            next = folder
+            kind = 'folder'
+          }
+        } else if (group && owner.get(d.row.id) !== group.dataset.pwGroup) {
+          next = group
+          kind = 'group'
+        }
+        if (next && !area.contains(next)) next = null
+        if (d.target === next && d.kind === kind) return
         d.target?.classList.remove('pw-drop')
+        d.target?.removeAttribute('data-pw-hint')
         d.target = next
-        next?.classList.add('pw-drop')
+        d.kind = kind
+        if (!next) return
+        if (kind === 'group') next.dataset.pwHint = '归入「' + (projects.find(p => p.id === next.dataset.pwGroup)?.name || '') + '」'
+        next.classList.add('pw-drop')
       }
       function finishSession(e) {
         const d = moving.current
         if (d?.active && e.type === 'pointerup') trackSession(e)
         moving.current = null
         d?.target?.classList.remove('pw-drop')
+        d?.target?.removeAttribute('data-pw-hint')
         if (!d?.active || e.type !== 'pointerup') return
         suppressClick(e.currentTarget)
         if (!d.target) return
+        if (d.kind === 'group') return api.assign(d.row.id, d.target.dataset.pwGroup)
         manager?.open({ action: 'move', id: d.row.id, target: d.target.dataset.pwFolder,
           from: d.row.folder.workspaceId, title: d.row.title || d.row.displayTitle })
       }
 
-      function sessionRows(key, rows, showFolder) {
+      function sessionRows(key, rows, showFolder, targets = showFolder) {
         const all = level(key) === 2
         const limit = 5 + rows.filter(row => pinned.has(row.id)).length
         return <>
@@ -477,13 +551,13 @@ window.__ModuleLoader__.load({
             visible.push(row)
             const title = row.blank ? '新会话' : row.title || row.displayTitle || '未命名'
             return <div className="pw-line pw-chat" data-session-id={row.id} data-row-key={'session:' + row.id}
-              data-pw-folder={showFolder ? row.folder.workspaceId : undefined}
+              data-pw-folder={targets ? row.folder.workspaceId : undefined}
               key={row.id} onContextMenu={e => api.menu(e, row)}>
-              <button type="button" className="pw-session" data-movable={manager && !row.blank ? '' : undefined}
+              <button type="button" className="pw-session" data-movable={!row.blank && (manager || projects.length) ? '' : undefined}
                 onPointerDown={e => startSessionDrag(e, row)} onPointerMove={trackSession}
                 onPointerUp={finishSession} onPointerCancel={finishSession} onLostPointerCapture={finishSession}
                 aria-current={current === row.id ? 'page' : undefined}
-                title={title + ' · ' + row.folder.path} onClick={() => api.open(row.id)}>
+                title={title + (row.folder.path ? ' · ' + row.folder.path : '')} onClick={() => api.open(row.id)}>
                 <span className="pw-fill pw-truncate">{title}</span>
                 {showFolder && <small className="pw-tag pw-truncate">{row.folder.title}</small>}
                 <small>{age(row.updatedAt)}</small>
@@ -519,6 +593,19 @@ window.__ModuleLoader__.load({
             {!unavailable(id) && <Action icon="plus" label={'在 ' + title + ' 新建会话'} onClick={() => api.start(id)}/>}
           </div>
           {!!level(id) && <div className={project ? undefined : 'pw-branch'}>{sessionRows(id, rows, false)}</div>}
+        </div>
+      }
+
+      function directGroup(project, rows) {
+        if (!rows.length) return null
+        const key = project.id + ':sessions'
+        return <div key={key} className="pw-folder pw-direct" data-pw-group={project.id}>
+          <div className="pw-line" data-row-key={key}>
+            <span className="pw-main pw-direct-title"><Mark project={{ icon: 'chat', color: 'var(--muted)' }}/>
+              <span className="pw-truncate">单独会话</span></span>
+            {badges(rows, [key])}
+          </div>
+          <div className="pw-branch">{sessionRows(key, rows, true, false)}</div>
         </div>
       }
 
@@ -565,24 +652,23 @@ window.__ModuleLoader__.load({
         const key = pinned ? 'pinned' : 'projects'
         const list = projects.filter(p => p.pinned === pinned).map(p => {
           const folders = closed[key] && !query ? [] : p.folders.map(id => entries(id, p)).filter(f => f.visible)
-          return { p, folders }
-        }).filter(item => !query || item.folders.length)
+          const direct = closed[key] && !query ? [] : directRows(p)
+          return { p, folders, direct }
+        }).filter(item => !query || item.folders.length || item.direct.length)
         if (!list.length && (pinned || !projects.length || query)) return null
         return <div className="pw-section" {...zone(pinned)}>
           {heading(key, pinned ? '置顶' : '项目', list.length)}
           {!closed[key] && list.map(renderProject)}
         </div>
       }
-      function renderProject({ p, folders }) {
+      function renderProject({ p, folders, direct }) {
         const pinned = p.pinned
         folders.sort((a, b) => folderPins.compare(a.id, b.id))
-        const rows = folders.flatMap(f => f.rows).sort(order)
+        const rows = [...folders.flatMap(f => f.rows), ...direct].sort(order)
         return <section key={p.id} style={{ '--tint': p.color }}
           data-pw-folder={p.folders.length === 1 && !unavailable(p.primary) ? p.primary : undefined}>
-          <div className="pw-line pw-project" data-row-key={'workspace:' + p.primary}
-            data-pw-folder={p.folders.length > 1 && !unavailable(p.primary) && folders.some(f => f.id === p.primary) ? p.primary : undefined}
-            data-pw-hint={p.folders.length > 1 ? '移至主目录 · ' + folders.find(f => f.id === p.primary)?.folder?.title : undefined}
-            {...zone(pinned, p.id)}>
+          <div className="pw-line pw-project" data-row-key={'workspace:' + (p.primary || p.id)}
+            data-pw-group={p.id} {...zone(pinned, p.id)}>
             <button type="button" className="pw-main" title={p.name} aria-expanded={!!level(p.id)}
               onPointerDown={e => startDrag(e, p)} onPointerMove={trackDrag}
               onPointerUp={endDrag} onPointerCancel={endDrag}
@@ -593,11 +679,13 @@ window.__ModuleLoader__.load({
             <Action label={(pinned ? '取消置顶 ' : '置顶 ') + p.name} icon="pin" aria-pressed={pinned}
               onClick={() => api.update({ action: 'move', id: p.id, pinned: !pinned })}/>
             <Action label={'编辑 ' + p.name} icon="edit" onClick={() => api.edit(p)}/>
-            <Action label={'在 ' + p.name + ' 主目录新建会话'} icon="plus" onClick={() => api.start(p.primary)}
-              disabled={unavailable(p.primary)}/>
+            {!!p.folders.length && <Action label={'在 ' + p.name + ' 主目录新建会话'} icon="plus" onClick={() => api.start(p.primary)}
+              disabled={unavailable(p.primary)}/>}
           </div>
-          {!!level(p.id) && <div className="pw-branch">
-            {grouped && p.folders.length > 1 ? folders.map(f => folderRow(f, p)) : sessionRows(p.id, rows, p.folders.length > 1)}
+          {!!level(p.id) && <div className="pw-branch" data-pw-group={!p.folders.length ? p.id : undefined}>
+            {grouped && p.folders.length > 1
+              ? <>{folders.map(f => folderRow(f, p))}{directGroup(p, direct)}</>
+              : sessionRows(p.id, rows, p.folders.length > 1)}
           </div>}
         </section>
       }
@@ -691,9 +779,19 @@ window.__ModuleLoader__.load({
         }
         const api = {
           update: payload => save(payload).catch(fail),
+          assign: async (id, projectId) => {
+            try {
+              await save({ action: 'assignSession', id, projectId })
+              const name = projectId && state.data.projects.find(p => p.id === projectId)?.name
+              ctx.contextMenus.notify(name ? '已归入「' + name + '」' : '已移出项目', true)
+            } catch (e) {
+              fail(e)
+              ctx.contextMenus.notify(e.message)
+            }
+          },
           remove: folder => patch({ modal: { folder } }),
           refreshTitle: id => ctx.sessions.refreshProjections(id).catch(() => {}),
-          edit: initial => patch({ modal: { initial: initial || { name: '', folders: [], icon: 'folder',
+          edit: initial => patch({ modal: { initial: initial || { name: '', folders: [], primary: '', sessions: [], icon: 'folder',
             color: palette[0], pinned: false, shared: true }, data: state.data } }),
           models: () => ctx.remote.models.catalog(),
           start: async workspaceId => {
@@ -723,6 +821,26 @@ window.__ModuleLoader__.load({
           create: path => ctx.workspaces.create({ path }),
         }
 
+        ctx.effect(() => ctx.contextMenus.register({
+          id: 'project-workspace.assign', target: 'session', order: 350,
+          resolve({ sessionId }) {
+            const data = state.data
+            if (!data) return []
+            const active = data.projects.filter(p => !p.archived)
+            const direct = active.find(p => p.sessions.includes(sessionId))?.id
+            const actions = active.map(p => ({
+              id: 'pw-assign:' + p.id, label: p.name + (p.id === direct ? ' · 当前' : ''), disabled: p.id === direct,
+              run: () => api.assign(sessionId, p.id),
+            }))
+            if (direct) actions.push({ id: 'pw-unassign', label: '移出项目', separatorBefore: true,
+              run: () => api.assign(sessionId, null) })
+            actions.push({ id: 'pw-new-project', label: '新建项目…', separatorBefore: actions.length > 0,
+              run: () => api.edit({ name: '', folders: [], primary: '', sessions: [sessionId], icon: 'folder', color: palette[0],
+                pinned: false, shared: true }) })
+            return [{ id: 'pw-assign', label: '归入项目', children: actions }]
+          },
+        }))
+
         ctx.inject(['sessionManagement'], scope => {
           patch({ manager: scope.sessionManagement })
           scope.effect(() => () => patch({ manager: null }))
@@ -737,9 +855,11 @@ window.__ModuleLoader__.load({
           return data && <Tree {...{ api, manager, workspaces, sessions, statuses, bindScrollerRef, data }}/>
         }
 
-        function Controls({ wide, useWorkspaces }) {
+        function Controls({ wide, useWorkspaces, useSessions }) {
           const { data, error, modal } = useStore()
           const workspaces = useWorkspaces(s => s.items)
+          const sessions = useSessions(s => s.byId)
+          const archivedSessions = useWorkspaces(s => s.archivedSessionIds)
           const anchor = useRef()
           const [header, setHeader] = useState(null)
           const [native, setNative] = usePreference('native', false)
@@ -774,7 +894,8 @@ window.__ModuleLoader__.load({
             <span ref={anchor} hidden/><style>{css}</style>
             {wide && native && data?.enabled && (header ? createPortal(toggle, header) : toggle)}
             {error && wide && <button type="button" className="pw pw-error" onClick={reload}>{error} · 重试</button>}
-            {modal?.initial && <Editor {...modal} api={api} workspaces={workspaces} close={close}
+            {modal?.initial && <Editor {...modal} api={api} workspaces={workspaces} sessions={sessions}
+              archivedSessions={archivedSessions} close={close}
               save={(project, revision, hidden) => save({ project, revision, hidden })}/>}
             {modal?.folder && <RemoveWorkspace folder={modal.folder} close={close} remove={async id => {
               if (data.projects.some(p => !p.archived && p.folders.includes(id))) throw Error('此工作区已加入项目')
@@ -811,7 +932,8 @@ window.__ModuleLoader__.load({
               {!archived.length ? <small>暂无已归档项目</small> : <div className="pw-archives">
                 {archived.map(p => <div className="pw-choice" key={p.id}>
                   <Mark project={p}/>
-                  <span className="pw-fill"><b title={p.name}>{p.name}</b><small>{p.folders.length} 个文件夹</small></span>
+                  <span className="pw-fill"><b title={p.name}>{p.name}</b><small>{[p.folders.length && p.folders.length + ' 个文件夹',
+                    p.sessions.length && p.sessions.length + ' 条单独会话'].filter(Boolean).join(' · ') || '空项目'}</small></span>
                   <button type="button" className="pw-btn" aria-label={'恢复项目 ' + p.name}
                     onClick={() => api.edit({ ...p, shared: false })}>恢复</button>
                 </div>)}
