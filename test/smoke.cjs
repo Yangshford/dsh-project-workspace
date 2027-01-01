@@ -51,6 +51,7 @@ async function smoke() {
     page.on('pageerror', error => console.error(error.message))
     const click = name => page.getByRole('button', { name, exact: true }).first().click()
     const fill = (label, value) => page.getByLabel(label, { exact: true }).first().fill(value)
+    const tooltip = text => page.locator('[role="tooltip"]').filter({ hasText: text })
     page.on('console', m => { if (m.type() === 'error') console.error(m.text().slice(0, 320)) })
     await page.goto(url)
     const onboarding = page.locator('body:not(:has(.pw-editor,.dsm,[data-shortcut-modal="settings"]))').getByText('开始使用', { exact: true })
@@ -103,6 +104,22 @@ async function smoke() {
     if (await page.getByText('预览版说明', { exact: true }).count()) await click('继续')
     await delay(500)
     await click('新建项目')
+    const editorDialog = page.locator('.pw-editor')
+    await editorDialog.getByRole('button', { name: '关闭', exact: true }).hover()
+    const closeHint = tooltip('关闭')
+    await closeHint.waitFor()
+    assert.equal(await closeHint.getAttribute('data-portal'), null)
+    assert.equal(await editorDialog.locator('[title]').count(), 0)
+    assert.equal(await closeHint.evaluate(el => {
+      const before = el.style.pointerEvents
+      el.style.pointerEvents = 'auto'
+      const rect = el.getBoundingClientRect()
+      const hit = el.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+      el.style.pointerEvents = before
+      return hit
+    }), true)
+    await page.mouse.move(600, 120)
+    await closeHint.waitFor({ state: 'detached' })
     if (process.platform === 'linux') {
       await click('浏览')
       await click('退出浏览')
@@ -242,8 +259,14 @@ async function smoke() {
     await click('按文件夹分组')
     await click('全部展开')
     const toolbar = page.locator('.pw-bar')
-    assert.deepEqual(await toolbar.locator('.pw-tools button').evaluateAll(nodes => nodes.map(n => n.title)),
+    assert.deepEqual(await toolbar.locator('.pw-tools button').evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label'))),
       ['原生工作区', '合并显示会话', '全部收起'])
+    assert.equal(await page.locator('.pw [title], .pw[title]').count(), 0)
+    await toolbar.getByRole('button', { name: '原生工作区', exact: true }).hover()
+    const nativeHint = page.locator('body > [role="tooltip"][data-portal="true"]').filter({ hasText: '原生工作区' })
+    await nativeHint.waitFor()
+    await page.mouse.move(600, 120)
+    await nativeHint.waitFor({ state: 'detached' })
     const firstFolder = page.locator('.pw-folder .pw-main').first()
     const firstChat = page.locator('.pw-chat').first()
     await click('置顶文件夹 services')
@@ -333,7 +356,10 @@ async function smoke() {
     await settings('项目与会话')
     await page.locator('.pw-settings').getByText('已归档项目 · 1').waitFor()
     await fill('搜索工作区名称或路径','services')
-    await page.locator('.pw-settings .pw-results button').filter({hasText:'services'}).first().click()
+    const workspaceOption = page.locator('.pw-settings .pw-results button').filter({hasText:'services'}).first()
+    await workspaceOption.hover()
+    await page.locator('body > [role="tooltip"][data-portal="true"]').filter({ hasText: 'services' }).waitFor()
+    await workspaceOption.click()
     await page.getByRole('button',{name:'提供商和模型'}).waitFor()
     if (process.env.PREVIEW) await page.locator('.pw-settings').screenshot({ path: join(process.env.PREVIEW,'archives.png') })
     await click('恢复项目 Atlas')
