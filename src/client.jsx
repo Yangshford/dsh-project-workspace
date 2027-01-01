@@ -998,7 +998,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.contextMenus.register({
           id: 'project-workspace.assign', target: 'session', order: 350,
           resolve({ sessionId, displayTitle }) {
-            return [{ id: 'pw-assign', label: '归入项目…', run: () => api.chooseProject(sessionId, displayTitle) }]
+            return [{ id: 'pw-assign', label: '归入项目', run: () => api.chooseProject(sessionId, displayTitle) }]
           },
         }))
 

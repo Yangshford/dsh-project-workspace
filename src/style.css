@@ -217,7 +217,7 @@
 .pw-editor .pw-model .pw-label { margin-top: 12px; }
 .pw-editor .pw-choice { overflow-wrap: anywhere; }
 
-/* Project chooser for “归入项目…”: search keeps long project lists bounded. */
+/* Project chooser for “归入项目”: search keeps long project lists bounded. */
 .pw .pw-assign-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 23px 17px; }
 .pw .pw-assign-lead { flex: none; margin: 0 0 12px; color: var(--muted); font-size: 12px; line-height: 1.55; }
 .pw .pw-assign-lead b { color: var(--ink); overflow-wrap: anywhere; }
