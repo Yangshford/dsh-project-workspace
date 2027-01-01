@@ -3,8 +3,15 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const { createPortal } = require('react-dom')
-    const { useEffect, useState, useRef } = React
+    const { Tooltip } = require('@deepseek-ai/dsh-client-ui-primitives/client')
+    const { useContext, useEffect, useState, useRef } = React
     const css = /* CSS */
+    const Dialog = React.createContext(false)
+
+    function Hint({ label, portal = true, children, ...props }) {
+      const inDialog = useContext(Dialog)
+      return <Tooltip label={label} side="bottom" delayMs={500} portal={portal && !inDialog} {...props}>{children}</Tooltip>
+    }
     const palette = ['#6366d9', '#397bdc', '#138b96', '#309468', '#d38a29', '#de6342', '#d14c88', '#9655cf', '#76839b','#b65c38','#128375','#bf4663']
     const shapes = {
       folder: 'M3 7V5a1 1 0 0 1 1-1h6l2.5 3H20a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 3h18',
@@ -55,8 +62,8 @@ window.__ModuleLoader__.load({
     }
 
     function Action({ label, icon, onClick, ...props }) {
-      return <button type="button" title={label} aria-label={label} onClick={onClick}
-        className="pw-action" {...props}><Icon name={icon}/></button>
+      return <Hint label={label} disabled={props.disabled}><button type="button" aria-label={label} onClick={onClick}
+        className="pw-action" {...props}><Icon name={icon}/></button></Hint>
     }
 
     function Editor({ initial, data, workspaces, close, save, api }) {
@@ -162,13 +169,13 @@ window.__ModuleLoader__.load({
               <div className="pw-add">
                 <button type="button" className="pw-btn" disabled={listing.crumbs.length < 2}
                   onClick={() => browse(listing.crumbs.at(-2).path)}>上一级</button>
-                <span className="pw-fill pw-truncate" title={listing.path}>{listing.path}</span>
+                <Hint label={listing.path} side="top" onlyWhenClipped><span className="pw-fill pw-truncate">{listing.path}</span></Hint>
                 <Action label="退出浏览" icon="close" onClick={() => setListing(null)}/>
               </div>
               <div className="pw-folders">
-                {listing.entries.map(item => <button key={item.path} type="button" title={item.path}
-                  onClick={() => browse(item.path)}><Icon name="folder"/><span className="pw-fill pw-truncate">{item.name}</span>
-                  <Icon name="arrow" size={12}/></button>)}
+                {listing.entries.map(item => <Hint key={item.path} label={item.path}>
+                  <button type="button" onClick={() => browse(item.path)}><Icon name="folder"/>
+                    <span className="pw-fill pw-truncate">{item.name}</span><Icon name="arrow" size={12}/></button></Hint>)}
                 {!listing.entries.length && <small>没有子目录</small>}
               </div>
               <button className="pw-btn" type="button" onClick={() => addFolder(listing.path)}>选用当前目录</button>
@@ -182,7 +189,7 @@ window.__ModuleLoader__.load({
                   <label>
                     <input type="checkbox" checked={selected} onChange={() => toggle(id)}/>
                     <span className="pw-fill"><b>{folder?.title || '工作区已失效'}</b>
-                      <small title={folder?.path}>{folder?.path || id}</small></span>
+                      <Hint label={folder?.path || id} side="top" onlyWhenClipped><small>{folder?.path || id}</small></Hint></span>
                   </label>
                   {invalid ? <small className="pw-error">不可用</small> : selected &&
                     <button type="button" className="pw-primary" aria-pressed={id === draft.primary}
@@ -269,13 +276,15 @@ window.__ModuleLoader__.load({
         const index = rows.indexOf(e.target)
         rows[e.key === 'ArrowDown' ? (index + 1) % rows.length : index < 1 ? rows.length - 1 : index - 1].focus()
       }}>
-        <button type="button" ref={trigger} className="pw-pick" aria-label={label} aria-expanded={open}
-          onClick={() => open ? close() : toggle(true)} title={current?.path || current?.title}>
-          {current?.path && <Icon name="folder"/>}
-          <span className="pw-fill pw-truncate">{current?.title || label}
-            {current?.path && <small className="pw-truncate">{current.path}</small>}</span>
-          <Icon name="arrow" size={14}/>
-        </button>
+        <Hint label={current?.path || current?.title || ''} disabled={!current}>
+          <button type="button" ref={trigger} className="pw-pick" aria-label={label} aria-expanded={open}
+            onClick={() => open ? close() : toggle(true)}>
+            {current?.path && <Icon name="folder"/>}
+            <span className="pw-fill pw-truncate">{current?.title || label}
+              {current?.path && <small className="pw-truncate">{current.path}</small>}</span>
+            <Icon name="arrow" size={14}/>
+          </button>
+        </Hint>
         {open && <>
           {placeholder && <label className="pw-find"><Icon name="search" size={15}/>
             <input type="search" autoFocus={!initialOpen || !!current} placeholder={placeholder} aria-label={placeholder}
@@ -286,14 +295,14 @@ window.__ModuleLoader__.load({
                 if (first) choose(first)
               }}/></label>}
           <div className="pw-results" ref={results} role="group" aria-label={label}>
-            {visible.map(item => <button key={item.id} type="button" disabled={item.disabled}
-              aria-pressed={item.id === value} title={item.path || item.title} onClick={() => choose(item)}>
-              {item.path && <Icon name="folder"/>}
-              <span className="pw-fill pw-truncate">{item.title}
-                {item.path && <small className="pw-truncate">{item.path}</small>}</span>
-              {item.note && <small className="pw-truncate">{item.note}</small>}
-              {item.id === value && <Icon name="check" size={15}/>}
-            </button>)}
+            {visible.map(item => <Hint key={item.id} label={item.path || item.title} disabled={item.disabled}>
+              <button type="button" disabled={item.disabled} aria-pressed={item.id === value} onClick={() => choose(item)}>
+                {item.path && <Icon name="folder"/>}
+                <span className="pw-fill pw-truncate">{item.title}
+                  {item.path && <small className="pw-truncate">{item.path}</small>}</span>
+                {item.note && <small className="pw-truncate">{item.note}</small>}
+                {item.id === value && <Icon name="check" size={15}/>}
+              </button></Hint>)}
             {!visible.length && <small className="pw-zero">{options.length ? '没有匹配项' : '暂无可选项'}</small>}
           </div>
         </>}
@@ -387,11 +396,11 @@ window.__ModuleLoader__.load({
       }
       function heading(key, name, count) {
         const title = (closed[key] ? '展开' : '收起') + name
-        return <button type="button" className={key === 'tree' ? 'pw-disclosure pw-fill' : 'pw-disclosure pw-heading'}
-          title={title} aria-label={title} aria-expanded={!closed[key]} onClick={() => toggle(key)}>
+        return <Hint label={title}><button type="button" className={key === 'tree' ? 'pw-disclosure pw-fill' : 'pw-disclosure pw-heading'}
+          aria-label={title} aria-expanded={!closed[key]} onClick={() => toggle(key)}>
           <Icon name="arrow" size={13}/>
           {key === 'tree' ? <strong>{name}</strong> : <>{name}<span>{count}</span></>}
-        </button>
+        </button></Hint>
       }
       const order = (a,b) => pinned.compare(a.id, b.id) || b.updatedAt - a.updatedAt
       function entries(id, project) {
@@ -413,14 +422,14 @@ window.__ModuleLoader__.load({
           const items = rows.filter(r => r[flag])
           if (!items.length) return null
           const title = label + ' · ' + items.length
-          return <button type="button" className={'pw-status ' + flag} key={flag} title={title} aria-label={title}
+          return <Hint key={flag} label={title}><button type="button" className={'pw-status ' + flag} aria-label={title}
             onClick={() => {
               const row = items[0]
               for (const key of [...keys, row.folder.workspaceId]) setLevel(key, 2)
               api.open(row.id)
               requestAnimationFrame(() => document.querySelector('.pw-tree [data-session-id="' + CSS.escape(row.id) + '"]')
                 ?.scrollIntoView({ block: 'nearest' }))
-            }}><i/>{items.length > 1 ? items.length : ''}</button>
+            }}><i/>{items.length > 1 ? items.length : ''}</button></Hint>
         })
       }
 
@@ -479,15 +488,16 @@ window.__ModuleLoader__.load({
             return <div className="pw-line pw-chat" data-session-id={row.id} data-row-key={'session:' + row.id}
               data-pw-folder={showFolder ? row.folder.workspaceId : undefined}
               key={row.id} onContextMenu={e => api.menu(e, row)}>
-              <button type="button" className="pw-session" data-movable={manager && !row.blank ? '' : undefined}
-                onPointerDown={e => startSessionDrag(e, row)} onPointerMove={trackSession}
-                onPointerUp={finishSession} onPointerCancel={finishSession} onLostPointerCapture={finishSession}
-                aria-current={current === row.id ? 'page' : undefined}
-                title={title + ' · ' + row.folder.path} onClick={() => api.open(row.id)}>
-                <span className="pw-fill pw-truncate">{title}</span>
-                {showFolder && <small className="pw-tag pw-truncate">{row.folder.title}</small>}
-                <small>{age(row.updatedAt)}</small>
-              </button>
+              <Hint label={title + ' · ' + row.folder.path} side="top" onlyWhenClipped>
+                <button type="button" className="pw-session" data-movable={manager && !row.blank ? '' : undefined}
+                  onPointerDown={e => startSessionDrag(e, row)} onPointerMove={trackSession}
+                  onPointerUp={finishSession} onPointerCancel={finishSession} onLostPointerCapture={finishSession}
+                  aria-current={current === row.id ? 'page' : undefined} onClick={() => api.open(row.id)}>
+                  <span className="pw-fill pw-truncate">{title}</span>
+                  {showFolder && <small className="pw-tag pw-truncate">{row.folder.title}</small>}
+                  <small>{age(row.updatedAt)}</small>
+                </button>
+              </Hint>
               {badges([row], [key])}
               <Action icon="pin" label={(pinned.has(row.id) ? '取消置顶会话 ' : '置顶会话 ') + title}
                 aria-pressed={pinned.has(row.id)} onClick={() => api.pinSession(row.id, !pinned.has(row.id))}/>
@@ -506,12 +516,12 @@ window.__ModuleLoader__.load({
         const isPinned = folderPins.has(id)
         return <div key={id} className={project ? 'pw-folder' : 'pw-folder pw-loose'} data-pw-folder={unavailable(id) ? undefined : id}>
           <div className="pw-line" data-row-key={'workspace:' + id}>
-            <button type="button" className="pw-main" title={folder?.path} aria-expanded={!!level(id)}
+            <Hint label={folder?.path || title}><button type="button" className="pw-main" aria-expanded={!!level(id)}
               onClick={() => setLevel(id, level(id) ? 0 : 1)}>
               {project ? <Icon name="folder" size={15}/> : <Mark project={{ icon: 'folder', color: 'var(--muted)' }}/>}<span className="pw-truncate">{title}</span>
               {unavailable(id) ? <small className="pw-error">失效</small> :
                 id === project?.primary && <small className="pw-tag">主目录</small>}
-            </button>
+            </button></Hint>
             {badges(rows, [id])}
             {(folder || isPinned) && <Action icon="pin" label={(isPinned ? '取消置顶文件夹 ' : '置顶文件夹 ') + title}
               aria-pressed={isPinned} onClick={() => api.update({ action: 'pinFolder', id, pinned: !isPinned })}/>}
@@ -583,12 +593,12 @@ window.__ModuleLoader__.load({
             data-pw-folder={p.folders.length > 1 && !unavailable(p.primary) && folders.some(f => f.id === p.primary) ? p.primary : undefined}
             data-pw-hint={p.folders.length > 1 ? '移至主目录 · ' + folders.find(f => f.id === p.primary)?.folder?.title : undefined}
             {...zone(pinned, p.id)}>
-            <button type="button" className="pw-main" title={p.name} aria-expanded={!!level(p.id)}
+            <Hint label={p.name}><button type="button" className="pw-main" aria-expanded={!!level(p.id)}
               onPointerDown={e => startDrag(e, p)} onPointerMove={trackDrag}
               onPointerUp={endDrag} onPointerCancel={endDrag}
               onClick={() => setLevel(p.id, level(p.id) ? 0 : 1)}>
               <Mark project={p}/><strong className="pw-truncate">{p.name}</strong>
-            </button>
+            </button></Hint>
             {badges(rows, [p.id])}
             <Action label={(pinned ? '取消置顶 ' : '置顶 ') + p.name} icon="pin" aria-pressed={pinned}
               onClick={() => api.update({ action: 'move', id: p.id, pinned: !pinned })}/>
@@ -774,8 +784,8 @@ window.__ModuleLoader__.load({
             <span ref={anchor} hidden/><style>{css}</style>
             {wide && native && data?.enabled && (header ? createPortal(toggle, header) : toggle)}
             {error && wide && <button type="button" className="pw pw-error" onClick={reload}>{error} · 重试</button>}
-            {modal?.initial && <Editor {...modal} api={api} workspaces={workspaces} close={close}
-              save={(project, revision, hidden) => save({ project, revision, hidden })}/>}
+            {modal?.initial && <Dialog.Provider value><Editor {...modal} api={api} workspaces={workspaces} close={close}
+              save={(project, revision, hidden) => save({ project, revision, hidden })}/></Dialog.Provider>}
             {modal?.folder && <RemoveWorkspace folder={modal.folder} close={close} remove={async id => {
               if (data.projects.some(p => !p.archived && p.folders.includes(id))) throw Error('此工作区已加入项目')
               await ctx.workspaces.delete(id)
@@ -811,7 +821,7 @@ window.__ModuleLoader__.load({
               {!archived.length ? <small>暂无已归档项目</small> : <div className="pw-archives">
                 {archived.map(p => <div className="pw-choice" key={p.id}>
                   <Mark project={p}/>
-                  <span className="pw-fill"><b title={p.name}>{p.name}</b><small>{p.folders.length} 个文件夹</small></span>
+                  <span className="pw-fill"><Hint label={p.name} side="top" onlyWhenClipped><b>{p.name}</b></Hint><small>{p.folders.length} 个文件夹</small></span>
                   <button type="button" className="pw-btn" aria-label={'恢复项目 ' + p.name}
                     onClick={() => api.edit({ ...p, shared: false })}>恢复</button>
                 </div>)}

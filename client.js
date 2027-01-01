@@ -5,8 +5,14 @@ window.__ModuleLoader__.load({
     factory(require) {
         const React = require('react');
         const { createPortal } = require('react-dom');
-        const { useEffect, useState, useRef } = React;
+        const { Tooltip } = require('@deepseek-ai/dsh-client-ui-primitives/client');
+        const { useContext, useEffect, useState, useRef } = React;
         const css = ".pw {\n  --ink: var(--dsw-alias-label-primary, light-dark(#242634,#eceef8));\n  --muted: var(--dsw-alias-label-secondary, light-dark(#747683,#a4a8b6));\n  --line: color-mix(in srgb, var(--ink) 12%, transparent);\n  --soft: color-mix(in srgb, var(--ink) 5%, transparent);\n  --accent: light-dark(#5154d3,#aaaaff);\n  --tint: var(--accent);\n  --wash: color-mix(in srgb, var(--tint) 11%, transparent);\n  color: var(--ink);\n  font-family: Inter, \"PingFang SC\", \"Noto Sans CJK SC\", system-ui, sans-serif;\n  font-size: 13px;\n  line-height: 1.45;\n  -webkit-app-region: no-drag;\n  text-align: left;\n}\n.pw *, .pw { box-sizing: border-box; }\n.pw button, .pw input { font: inherit; border: 0; color: inherit; padding: 0; background: transparent; min-width: 0; }\n.pw button { cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 7px; transition: background .14s; }\n.pw button:hover { background: var(--soft); }\n.pw button:disabled { opacity: .4; cursor: default; }\n.pw button:focus-visible, .pw input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }\n.pw svg { flex: none; }\n.pw :is(strong,b) { font-weight: 570; }\n.pw .pw-fill { flex: 1; min-width: 0; }\n.pw :is(.pw-truncate,.pw-choice small,.pw-choice b) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.pw small { font-size: 11px; display: block; color: var(--muted); }\n.pw .pw-action { flex: none; width: 26px; height: 26px; color: var(--muted); }\n.pw .pw-action:hover { background: var(--line); color: var(--ink); }\n.pw .pw-mark {\n  display: grid; place-items: center; flex: none; height: 21px; width: 21px;\n  background: color-mix(in srgb, var(--tint) 14%, transparent);\n  color: color-mix(in srgb, var(--tint) 87%, var(--ink)); border-radius: 8px; overflow: hidden;\n}\n.pw .pw-emoji { font-size: 14px; }\n.pw-tree { display: flex; flex-direction: column; max-height: 100cqh; min-width: 0; padding: 0 1px; }\n.pw-scroll { flex: 1; overflow-y: auto; min-height: 0; scrollbar-width: thin; padding-bottom: 12px; }\n.pw-bar, .pw-line, .pw-editor :is(header,footer,.pw-identity,.pw-add,.pw-palette,.pw-share,.pw-choice), .pw-label { display: flex; align-items: center; gap: 6px; }\n.pw-bar { padding: 4px 5px 6px 3px; font-size: 12px; color: var(--muted); min-height: 40px; }\n.pw-line { padding: 0 4px 0 8px; min-height: 31px; gap: 1px; border-radius: 8px; }\n.pw-line:hover { background: var(--soft); }\n.pw .pw-main { flex: 1; justify-content: start; text-align: left; min-height: 30px; gap: 8px; }\n.pw .pw-main:hover { background: transparent; }\n.pw .pw-line .pw-action { opacity: 0; }\n.pw .pw-line:hover .pw-action, .pw .pw-line:focus-within .pw-action, .pw .pw-project .pw-action:last-child { opacity: 1; }\n@media (hover: none) { .pw .pw-line .pw-action { opacity: 1; } }\n.pw-project { min-height: 31px; }\n.pw-project .pw-main > svg { color: var(--muted); }\n.pw-branch { margin-left: 20px; border-left: 1px solid color-mix(in srgb, var(--tint) 25%, transparent); padding-left: 5px; }\n.pw-folder .pw-main { color: var(--muted); font-size: 12px; }\n.pw-folder .pw-main[aria-expanded=\"true\"] > svg { color: var(--tint); }\n.pw .pw-tag { font-size: 10px; white-space: nowrap; background: var(--soft); padding: 1px 5px; border-radius: 5px; }\n.pw .pw-session { width: calc(100% - 10px); min-height: 31px; margin-left: 10px; padding: 5px 9px 5px 17px; text-align: left; }\n.pw .pw-session[aria-current] { background: color-mix(in srgb, var(--tint) 13%, transparent); font-weight: 550; }\n.pw-session i { width: 6px; height: 6px; border-radius: 50%; background: #23ac7b; }\n.pw .pw-empty { background: linear-gradient(145deg, var(--wash),var(--soft)); margin: 3px 5px; padding: 18px 7px; border-radius: 14px; display: grid; justify-items: center; gap: 12px; }\n.pw .pw-art { width: 66px; height: 44px; position: relative; }\n.pw-art svg { position: absolute; transform: rotate(-14deg); left: 4px; stroke: #898fdf; fill: #ced4ff; stroke-width: 1.15; }\n.pw-art svg + svg { transform: rotate(11deg); left: 24px; top: 6px; stroke: #565bd0; fill: #969df6; }\n.pw.pw-editor {\n  color-scheme: inherit; width: min(470px, 95vw); max-height: 94dvh; padding: 0; margin: auto;\n  border-radius: 20px; background: light-dark(#fff,#22232a); border: 1px solid var(--line);\n  box-shadow: 0 18px 70px #0b10282b, 0 2px 10px #1118270d;\n}\n.pw-editor::backdrop { background: #11152452; backdrop-filter: blur(3px); }\n.pw-editor form { margin: 0; max-height: 92dvh; display: flex; flex-direction: column; }\n.pw-editor :is(header,footer) { padding: 17px 23px; justify-content: space-between; flex: none; }\n.pw-editor h2 { margin: 0; font-size: 17px; letter-spacing: -.3px; font-weight: 650; }\n.pw-editor fieldset { min-width: 0; padding: 0 23px 17px; border: none; margin: 0; overflow: auto; }\n.pw-editor .big { width: 49px; height: 49px; border-radius: 14px; }\n.pw-editor .big .pw-emoji { font-size: 29px; }\n.pw input:not([type=checkbox]) { width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px; }\n.pw .pw-bar input { padding: 5px 8px; }\n.pw .pw-identity { gap: 11px; }\n.pw .pw-identity input { font-size: 15px; font-weight: 550; }\n.pw .pw-icons { margin: 16px 0; display: grid; grid-template-columns: repeat(12,1fr); gap: 3px; }\n.pw .pw-icons .pw-action { width: 100%; height: 32px; }\n.pw-editor .pw-action[aria-pressed=\"true\"], .pw-editor .pw-primary[aria-pressed=\"true\"] { background: var(--wash); color: var(--accent); }\n.pw .pw-palette { gap: 10px; flex-wrap: wrap; padding: 0 4px 18px; border-bottom: 1px solid var(--line); }\n.pw .pw-palette button { background: var(--tint); color: white; width: 21px; height: 21px; border-radius: 50%; }\n.pw .pw-palette button[aria-pressed=true] { outline: 1.5px solid var(--tint); outline-offset: 2px; }\n.pw .pw-palette .pw-custom { width: 104px; margin-left: auto; padding: 5px 8px; font-size: 12px; text-align: center; }\n.pw-editor .pw-label { justify-content: space-between; margin: 16px 0 9px; }\n.pw-folders:not(:empty) { max-height: 190px; overflow: auto; border: 1px solid var(--line); border-radius: 11px; margin-bottom: 9px; }\n.pw-choice { padding: 8px 10px; }\n.pw-browser .pw-add { margin-bottom: 10px; }\n.pw-browser .pw-folders button { width: 100%; padding: 7px 12px; text-align: left; }\n.pw-browser .pw-folders small { padding: 16px; }\n.pw-browser .pw-folders svg { color: var(--muted); }\n.pw-choice + .pw-choice { border-top: 1px solid var(--line); }\n.pw-choice label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; cursor: pointer; }\n.pw-choice input[type=checkbox] { appearance: auto; width: 15px; height: 15px; accent-color: var(--accent); flex: none; margin: 0; }\n.pw .pw-primary { font-size: 11px; padding: 4px 8px; color: var(--muted); }\n.pw .pw-btn { flex: none; border: 1px solid var(--line); padding: 7px 13px; border-radius: 9px; font-weight: 550; }\n.pw .accent { background: #5859d7; border-color: transparent; color: white; }\n.pw .accent:hover { background: #4547bf; }\n.pw .pw-share { margin-top: 18px; gap: 16px; justify-content: space-between; cursor: pointer; }\n.pw-share small { margin-top: 3px; line-height: 1.6; }\n.pw .pw-share input { appearance: none; background: var(--line); height: 21px; width: 36px; border-radius: 20px; flex: none; cursor: pointer; }\n.pw-share input::before { content: ''; display: block; height: 15px; width: 15px; background: white; border-radius: 50%; margin: 3px; box-shadow: 0 1px 4px #0003; }\n.pw .pw-share input:checked { background: #5859d7; }\n.pw-share input:checked::before { transform: translateX(15px); }\n.pw-editor footer { border-top: 1px solid var(--line); gap: 9px; }\n.pw .pw-link { padding: 6px; color: var(--muted); font-size: 12px; }\n.pw .pw-error { color: light-dark(#b34030,#ff9a8b); }\n.pw-editor div.pw-error { padding: 0 23px 10px; }\n@media(max-width: 445px) {\n  .pw .pw-icons { grid-template-columns: repeat(6, 1fr); }\n  .pw-editor :is(fieldset, header, footer) { padding-inline: 14px; }\n}\n.pw-switch { display: inline-flex; flex: none; }\n.pw .pw-loose .pw-main { font-size: 13px; gap: 6px; color: var(--ink); }\n.pw :is(.pw-folder,.pw-chat) .pw-action { width: 23px; }\n.pw .pw-loose .pw-action:last-child { opacity: .8; }\n.pw-session[data-movable] { user-select: none; cursor: grab; }\n.pw .pw-session[data-movable]:active { cursor: grabbing; }\n.pw .pw-drop { border-radius: 9px; background: color-mix(in srgb,var(--accent) 10%,transparent); outline: 1.5px dashed var(--accent); outline-offset: -1.5px; }\n.pw .pw-drop .pw-line:hover, .pw .pw-drop .pw-session:hover { background: transparent; }\n.pw .pw-drop[data-pw-hint] { position: relative; }\n.pw .pw-drop[data-pw-hint]::after { content: attr(data-pw-hint); position: absolute; inset: 2px 5px; display: flex; align-items: center; padding: 0 8px; background: var(--dsw-alias-bg-layer-3,Canvas); color: var(--accent); font-size: 12px; pointer-events: none; overflow: hidden; white-space: nowrap; }\n.pw-bar strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.pw .pw-bar .pw-action { width: clamp(20px, 9cqw, 26px); }\n.pw-tree { min-height: 0; flex: 1; height: 100cqh; }\n.pw-scroll { overflow-x: hidden; scrollbar-gutter: stable; }\n.pw-bar { gap: 1px; flex-shrink: 0; }\n.pw-tools { display: flex; align-items: center; padding-inline: 2px; margin-inline: 2px; border-inline: 1px solid var(--line); }\n.pw .pw-tools .pw-action { height: 22px; }\n.pw-tree[data-collapsed=true] { flex: none; height: auto; }\n.pw .pw-disclosure { justify-content: flex-start; gap: 4px; padding: 0 3px; min-height: 26px; }\n.pw-disclosure svg { transition: transform .14s; }\n.pw-disclosure[aria-expanded=true] svg { transform: rotate(90deg); }\n.pw .pw-heading { width: 100%; padding-left: 6px; margin-top: 3px; color: var(--muted); font-size: 11px; font-weight: 550; }\n.pw .pw-disclosure:hover { color: var(--ink); }\n.pw-heading span { opacity: .8; font-size: 10px; font-variant-numeric: tabular-nums; }\n.pw-section { padding-bottom: 6px; }\n.pw-section + .pw-section { border-top: 1px solid var(--line); }\n.pw-section.pw-over { box-shadow: inset 0 -2px var(--accent); }\n.pw-project.pw-after { box-shadow: inset 0 -2px var(--accent); }\n.pw-project .pw-main { user-select: none; cursor: grab; }\n.pw-project .pw-main:active { cursor: grabbing; }\n.pw-project.pw-over { box-shadow: inset 0 2px var(--accent); }\n.pw .pw-project .pw-action { width: 23px; opacity: .8; }\n.pw .pw-line .pw-action[aria-pressed=true] { color: var(--accent); opacity: 1; }\n.pw .pw-project .pw-action[aria-pressed=true] { color: var(--tint); }\n@media (hover: hover) {\n  .pw .pw-chat:not(:hover,:focus-within) .pw-action[aria-pressed=false] { width: 0; overflow: hidden; }\n}\n.pw .pw-project .pw-main { gap: 6px; }\n.pw .pw-project .pw-main[aria-expanded=true] .pw-mark { box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--tint) 26%,transparent); }\n.pw .pw-chat { padding: 0 0 0 2px; }\n.pw .pw-session { flex: 1; width: auto; padding: 5px 5px 5px 7px; margin: 0; font-size: 12px; }\n.pw .pw-tag { max-width: 32%; }\n.pw .pw-status { min-width: 12px; min-height: 22px; gap: 2px; font-size: 10px; color: var(--muted); }\n.pw-status i { background: #5683ec; width: 6px; height: 6px; border-radius: 50%; }\n.pw-status.running i { background: #1eaf83; box-shadow: 0 0 0 3px #1eaf8320; }\n.pw-status.pendingInteraction i { background: #df9527; box-shadow: 0 0 0 3px #df95271f; }\n.pw .pw-none { padding: 6px 10px; }\n.pw .pw-symbols { margin: -8px 0 12px; }\n.pw .pw-candidates { margin-top: 12px; }\n.pw summary { cursor: pointer; font-size: 12px; color: var(--muted); padding: 4px; }\n.pw .pw-candidates .pw-add { margin: 8px 0; }\n.pw .pw-palette { gap: 6px; padding-inline: 0; }\n.pw .pw-palette button { width: 19px; height: 19px; }\n.pw .pw-palette .pw-custom { width: 94px; }\n.pw-settings { padding: 20px; max-width: 720px; margin: auto; min-width: 0; font-size: 14px; }\n.pw-settings h2 { font-size: 20px; margin: 0 0 20px; font-weight: 650; }\n.pw-settings h3 { margin: 22px 0 6px; font-size: 15px; font-weight: 600; }\n.pw-settings > small, .pw-settings .pw-share small { font-size: 12px; line-height: 1.65; }\n.pw-settings .pw-share { padding-bottom: 19px; border-bottom: 1px solid var(--line); }\n.pw-settings .pw-share input { margin: 0 2px; }\n.pw-settings .pw-model .pw-label { margin-top: 16px; font-size: 13px; }\n.pw-settings .pw-archives { margin-top: 12px; }\n.pw .pw-picker { margin: 10px 0 4px; border: 1px solid var(--line); border-radius: 11px; overflow: hidden; min-width: 0; }\n.pw .pw-pick, .pw .pw-results button { width: 100%; padding: 9px 12px; gap: 10px; text-align: left; font-size: 13px; }\n.pw .pw-picker small { margin-top: 2px; font-size: 11px; }\n.pw .pw-picker .pw-fill > small { direction: rtl; text-align: left; unicode-bidi: plaintext; }\n.pw .pw-picker button > small { max-width: 36%; color: var(--accent); }\n.pw .pw-picker button svg { color: var(--muted); }\n.pw .pw-picker .pw-pick > svg:last-child { rotate: 90deg; }\n.pw .pw-picker .pw-pick[aria-expanded=true] > svg:last-child { rotate: -90deg; }\n.pw .pw-pick[aria-expanded=true] { background: var(--soft); border-radius: 0; }\n.pw .pw-find { display: flex; align-items: center; gap: 9px; padding: 0 13px; color: var(--muted); border-block: 1px solid var(--line); }\n.pw .pw-find input[type=search] { border: 0; background: transparent; outline: none; color: var(--ink); padding: 9px 0; font-size: 13px; }\n.pw .pw-find:focus-within { box-shadow: inset 0 -1px var(--accent); }\n.pw .pw-results { max-height: clamp(135px,29vh,254px); overflow-y: auto; padding: 5px; scrollbar-width: thin; overscroll-behavior: contain; }\n.pw .pw-results button { padding: 7px 9px; }\n.pw .pw-results button[aria-pressed=true] { color: var(--accent); background: var(--wash); }\n.pw .pw-zero { text-align: center; padding: 16px; }\n.pw-archives { border: 1px solid var(--line); border-radius: 12px; }\n.pw-archives .pw-choice { display: flex; align-items: center; gap: 10px; padding: 12px; }\n.pw-archives .pw-btn { padding: 5px 12px; }\n.pw-settings .pw-share { display: flex; align-items: center; justify-content: space-between; }\n.pw-settings .pw-btn { gap: 6px; }\n.pw-editor .pw-folders { max-height: 148px; }\n.pw-editor .pw-model { border-top: 1px solid var(--line); margin-top: 12px; }\n.pw-editor .pw-model .pw-label { margin-top: 12px; }\n.pw-editor .pw-choice { overflow-wrap: anywhere; }\n";
+        const Dialog = React.createContext(false);
+        function Hint({ label, portal = true, children, ...props }) {
+            const inDialog = useContext(Dialog);
+            return React.createElement(Tooltip, { label: label, side: "bottom", delayMs: 500, portal: portal && !inDialog, ...props }, children);
+        }
         const palette = ['#6366d9', '#397bdc', '#138b96', '#309468', '#d38a29', '#de6342', '#d14c88', '#9655cf', '#76839b', '#b65c38', '#128375', '#bf4663'];
         const shapes = {
             folder: 'M3 7V5a1 1 0 0 1 1-1h6l2.5 3H20a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 3h18',
@@ -51,8 +57,9 @@ window.__ModuleLoader__.load({
                 React.createElement(Icon, { name: project.icon, size: large ? 27 : 16 }));
         }
         function Action({ label, icon, onClick, ...props }) {
-            return React.createElement("button", { type: "button", title: label, "aria-label": label, onClick: onClick, className: "pw-action", ...props },
-                React.createElement(Icon, { name: icon }));
+            return React.createElement(Hint, { label: label, disabled: props.disabled },
+                React.createElement("button", { type: "button", "aria-label": label, onClick: onClick, className: "pw-action", ...props },
+                    React.createElement(Icon, { name: icon })));
         }
         function Editor({ initial, data, workspaces, close, save, api }) {
             const dialog = useRef();
@@ -156,13 +163,15 @@ window.__ModuleLoader__.load({
                         listing ? React.createElement("div", { className: "pw-browser" },
                             React.createElement("div", { className: "pw-add" },
                                 React.createElement("button", { type: "button", className: "pw-btn", disabled: listing.crumbs.length < 2, onClick: () => browse(listing.crumbs.at(-2).path) }, "\u4E0A\u4E00\u7EA7"),
-                                React.createElement("span", { className: "pw-fill pw-truncate", title: listing.path }, listing.path),
+                                React.createElement(Hint, { label: listing.path, side: "top", onlyWhenClipped: true },
+                                    React.createElement("span", { className: "pw-fill pw-truncate" }, listing.path)),
                                 React.createElement(Action, { label: "\u9000\u51FA\u6D4F\u89C8", icon: "close", onClick: () => setListing(null) })),
                             React.createElement("div", { className: "pw-folders" },
-                                listing.entries.map(item => React.createElement("button", { key: item.path, type: "button", title: item.path, onClick: () => browse(item.path) },
-                                    React.createElement(Icon, { name: "folder" }),
-                                    React.createElement("span", { className: "pw-fill pw-truncate" }, item.name),
-                                    React.createElement(Icon, { name: "arrow", size: 12 }))),
+                                listing.entries.map(item => React.createElement(Hint, { key: item.path, label: item.path },
+                                    React.createElement("button", { type: "button", onClick: () => browse(item.path) },
+                                        React.createElement(Icon, { name: "folder" }),
+                                        React.createElement("span", { className: "pw-fill pw-truncate" }, item.name),
+                                        React.createElement(Icon, { name: "arrow", size: 12 })))),
                                 !listing.entries.length && React.createElement("small", null, "\u6CA1\u6709\u5B50\u76EE\u5F55")),
                             React.createElement("button", { className: "pw-btn", type: "button", onClick: () => addFolder(listing.path) }, "\u9009\u7528\u5F53\u524D\u76EE\u5F55")) : React.createElement(React.Fragment, null,
                             React.createElement("div", { className: "pw-folders" }, draft.folders.map(id => {
@@ -174,7 +183,8 @@ window.__ModuleLoader__.load({
                                         React.createElement("input", { type: "checkbox", checked: selected, onChange: () => toggle(id) }),
                                         React.createElement("span", { className: "pw-fill" },
                                             React.createElement("b", null, folder?.title || '工作区已失效'),
-                                            React.createElement("small", { title: folder?.path }, folder?.path || id))),
+                                            React.createElement(Hint, { label: folder?.path || id, side: "top", onlyWhenClipped: true },
+                                                React.createElement("small", null, folder?.path || id)))),
                                     invalid ? React.createElement("small", { className: "pw-error" }, "\u4E0D\u53EF\u7528") : selected &&
                                         React.createElement("button", { type: "button", className: "pw-primary", "aria-pressed": id === draft.primary, onClick: () => update({ primary: id }) }, id === draft.primary ? '主目录' : '设为主目录'));
                             })),
@@ -267,12 +277,13 @@ window.__ModuleLoader__.load({
                     const index = rows.indexOf(e.target);
                     rows[e.key === 'ArrowDown' ? (index + 1) % rows.length : index < 1 ? rows.length - 1 : index - 1].focus();
                 } },
-                React.createElement("button", { type: "button", ref: trigger, className: "pw-pick", "aria-label": label, "aria-expanded": open, onClick: () => open ? close() : toggle(true), title: current?.path || current?.title },
-                    current?.path && React.createElement(Icon, { name: "folder" }),
-                    React.createElement("span", { className: "pw-fill pw-truncate" },
-                        current?.title || label,
-                        current?.path && React.createElement("small", { className: "pw-truncate" }, current.path)),
-                    React.createElement(Icon, { name: "arrow", size: 14 })),
+                React.createElement(Hint, { label: current?.path || current?.title || '', disabled: !current },
+                    React.createElement("button", { type: "button", ref: trigger, className: "pw-pick", "aria-label": label, "aria-expanded": open, onClick: () => open ? close() : toggle(true) },
+                        current?.path && React.createElement(Icon, { name: "folder" }),
+                        React.createElement("span", { className: "pw-fill pw-truncate" },
+                            current?.title || label,
+                            current?.path && React.createElement("small", { className: "pw-truncate" }, current.path)),
+                        React.createElement(Icon, { name: "arrow", size: 14 }))),
                 open && React.createElement(React.Fragment, null,
                     placeholder && React.createElement("label", { className: "pw-find" },
                         React.createElement(Icon, { name: "search", size: 15 }),
@@ -285,13 +296,14 @@ window.__ModuleLoader__.load({
                                     choose(first);
                             } })),
                     React.createElement("div", { className: "pw-results", ref: results, role: "group", "aria-label": label },
-                        visible.map(item => React.createElement("button", { key: item.id, type: "button", disabled: item.disabled, "aria-pressed": item.id === value, title: item.path || item.title, onClick: () => choose(item) },
-                            item.path && React.createElement(Icon, { name: "folder" }),
-                            React.createElement("span", { className: "pw-fill pw-truncate" },
-                                item.title,
-                                item.path && React.createElement("small", { className: "pw-truncate" }, item.path)),
-                            item.note && React.createElement("small", { className: "pw-truncate" }, item.note),
-                            item.id === value && React.createElement(Icon, { name: "check", size: 15 }))),
+                        visible.map(item => React.createElement(Hint, { key: item.id, label: item.path || item.title, disabled: item.disabled },
+                            React.createElement("button", { type: "button", disabled: item.disabled, "aria-pressed": item.id === value, onClick: () => choose(item) },
+                                item.path && React.createElement(Icon, { name: "folder" }),
+                                React.createElement("span", { className: "pw-fill pw-truncate" },
+                                    item.title,
+                                    item.path && React.createElement("small", { className: "pw-truncate" }, item.path)),
+                                item.note && React.createElement("small", { className: "pw-truncate" }, item.note),
+                                item.id === value && React.createElement(Icon, { name: "check", size: 15 })))),
                         !visible.length && React.createElement("small", { className: "pw-zero" }, options.length ? '没有匹配项' : '暂无可选项'))));
         }
         function Model({ api, value, change, fallback }) {
@@ -384,11 +396,12 @@ window.__ModuleLoader__.load({
             }
             function heading(key, name, count) {
                 const title = (closed[key] ? '展开' : '收起') + name;
-                return React.createElement("button", { type: "button", className: key === 'tree' ? 'pw-disclosure pw-fill' : 'pw-disclosure pw-heading', title: title, "aria-label": title, "aria-expanded": !closed[key], onClick: () => toggle(key) },
-                    React.createElement(Icon, { name: "arrow", size: 13 }),
-                    key === 'tree' ? React.createElement("strong", null, name) : React.createElement(React.Fragment, null,
-                        name,
-                        React.createElement("span", null, count)));
+                return React.createElement(Hint, { label: title },
+                    React.createElement("button", { type: "button", className: key === 'tree' ? 'pw-disclosure pw-fill' : 'pw-disclosure pw-heading', "aria-label": title, "aria-expanded": !closed[key], onClick: () => toggle(key) },
+                        React.createElement(Icon, { name: "arrow", size: 13 }),
+                        key === 'tree' ? React.createElement("strong", null, name) : React.createElement(React.Fragment, null,
+                            name,
+                            React.createElement("span", null, count))));
             }
             const order = (a, b) => pinned.compare(a.id, b.id) || b.updatedAt - a.updatedAt;
             function entries(id, project) {
@@ -408,16 +421,17 @@ window.__ModuleLoader__.load({
                     if (!items.length)
                         return null;
                     const title = label + ' · ' + items.length;
-                    return React.createElement("button", { type: "button", className: 'pw-status ' + flag, key: flag, title: title, "aria-label": title, onClick: () => {
-                            const row = items[0];
-                            for (const key of [...keys, row.folder.workspaceId])
-                                setLevel(key, 2);
-                            api.open(row.id);
-                            requestAnimationFrame(() => document.querySelector('.pw-tree [data-session-id="' + CSS.escape(row.id) + '"]')
-                                ?.scrollIntoView({ block: 'nearest' }));
-                        } },
-                        React.createElement("i", null),
-                        items.length > 1 ? items.length : '');
+                    return React.createElement(Hint, { key: flag, label: title },
+                        React.createElement("button", { type: "button", className: 'pw-status ' + flag, "aria-label": title, onClick: () => {
+                                const row = items[0];
+                                for (const key of [...keys, row.folder.workspaceId])
+                                    setLevel(key, 2);
+                                api.open(row.id);
+                                requestAnimationFrame(() => document.querySelector('.pw-tree [data-session-id="' + CSS.escape(row.id) + '"]')
+                                    ?.scrollIntoView({ block: 'nearest' }));
+                            } },
+                            React.createElement("i", null),
+                            items.length > 1 ? items.length : ''));
                 });
             }
             const visible = [];
@@ -481,10 +495,11 @@ window.__ModuleLoader__.load({
                         visible.push(row);
                         const title = row.blank ? '新会话' : row.title || row.displayTitle || '未命名';
                         return React.createElement("div", { className: "pw-line pw-chat", "data-session-id": row.id, "data-row-key": 'session:' + row.id, "data-pw-folder": showFolder ? row.folder.workspaceId : undefined, key: row.id, onContextMenu: e => api.menu(e, row) },
-                            React.createElement("button", { type: "button", className: "pw-session", "data-movable": manager && !row.blank ? '' : undefined, onPointerDown: e => startSessionDrag(e, row), onPointerMove: trackSession, onPointerUp: finishSession, onPointerCancel: finishSession, onLostPointerCapture: finishSession, "aria-current": current === row.id ? 'page' : undefined, title: title + ' · ' + row.folder.path, onClick: () => api.open(row.id) },
-                                React.createElement("span", { className: "pw-fill pw-truncate" }, title),
-                                showFolder && React.createElement("small", { className: "pw-tag pw-truncate" }, row.folder.title),
-                                React.createElement("small", null, age(row.updatedAt))),
+                            React.createElement(Hint, { label: title + ' · ' + row.folder.path, side: "top", onlyWhenClipped: true },
+                                React.createElement("button", { type: "button", className: "pw-session", "data-movable": manager && !row.blank ? '' : undefined, onPointerDown: e => startSessionDrag(e, row), onPointerMove: trackSession, onPointerUp: finishSession, onPointerCancel: finishSession, onLostPointerCapture: finishSession, "aria-current": current === row.id ? 'page' : undefined, onClick: () => api.open(row.id) },
+                                    React.createElement("span", { className: "pw-fill pw-truncate" }, title),
+                                    showFolder && React.createElement("small", { className: "pw-tag pw-truncate" }, row.folder.title),
+                                    React.createElement("small", null, age(row.updatedAt)))),
                             badges([row], [key]),
                             React.createElement(Action, { icon: "pin", label: (pinned.has(row.id) ? '取消置顶会话 ' : '置顶会话 ') + title, "aria-pressed": pinned.has(row.id), onClick: () => api.pinSession(row.id, !pinned.has(row.id)) }),
                             React.createElement(Action, { label: '管理 ' + title, icon: "more", onClick: e => api.menu(e, row) }));
@@ -499,11 +514,12 @@ window.__ModuleLoader__.load({
                 const isPinned = folderPins.has(id);
                 return React.createElement("div", { key: id, className: project ? 'pw-folder' : 'pw-folder pw-loose', "data-pw-folder": unavailable(id) ? undefined : id },
                     React.createElement("div", { className: "pw-line", "data-row-key": 'workspace:' + id },
-                        React.createElement("button", { type: "button", className: "pw-main", title: folder?.path, "aria-expanded": !!level(id), onClick: () => setLevel(id, level(id) ? 0 : 1) },
-                            project ? React.createElement(Icon, { name: "folder", size: 15 }) : React.createElement(Mark, { project: { icon: 'folder', color: 'var(--muted)' } }),
-                            React.createElement("span", { className: "pw-truncate" }, title),
-                            unavailable(id) ? React.createElement("small", { className: "pw-error" }, "\u5931\u6548") :
-                                id === project?.primary && React.createElement("small", { className: "pw-tag" }, "\u4E3B\u76EE\u5F55")),
+                        React.createElement(Hint, { label: folder?.path || title },
+                            React.createElement("button", { type: "button", className: "pw-main", "aria-expanded": !!level(id), onClick: () => setLevel(id, level(id) ? 0 : 1) },
+                                project ? React.createElement(Icon, { name: "folder", size: 15 }) : React.createElement(Mark, { project: { icon: 'folder', color: 'var(--muted)' } }),
+                                React.createElement("span", { className: "pw-truncate" }, title),
+                                unavailable(id) ? React.createElement("small", { className: "pw-error" }, "\u5931\u6548") :
+                                    id === project?.primary && React.createElement("small", { className: "pw-tag" }, "\u4E3B\u76EE\u5F55"))),
                         badges(rows, [id]),
                         (folder || isPinned) && React.createElement(Action, { icon: "pin", label: (isPinned ? '取消置顶文件夹 ' : '置顶文件夹 ') + title, "aria-pressed": isPinned, onClick: () => api.update({ action: 'pinFolder', id, pinned: !isPinned }) }),
                         !project && React.createElement(Action, { icon: "remove", label: '移除工作区 ' + title, onClick: () => api.remove(folder) }),
@@ -574,9 +590,10 @@ window.__ModuleLoader__.load({
                 const rows = folders.flatMap(f => f.rows).sort(order);
                 return React.createElement("section", { key: p.id, style: { '--tint': p.color }, "data-pw-folder": p.folders.length === 1 && !unavailable(p.primary) ? p.primary : undefined },
                     React.createElement("div", { className: "pw-line pw-project", "data-row-key": 'workspace:' + p.primary, "data-pw-folder": p.folders.length > 1 && !unavailable(p.primary) && folders.some(f => f.id === p.primary) ? p.primary : undefined, "data-pw-hint": p.folders.length > 1 ? '移至主目录 · ' + folders.find(f => f.id === p.primary)?.folder?.title : undefined, ...zone(pinned, p.id) },
-                        React.createElement("button", { type: "button", className: "pw-main", title: p.name, "aria-expanded": !!level(p.id), onPointerDown: e => startDrag(e, p), onPointerMove: trackDrag, onPointerUp: endDrag, onPointerCancel: endDrag, onClick: () => setLevel(p.id, level(p.id) ? 0 : 1) },
-                            React.createElement(Mark, { project: p }),
-                            React.createElement("strong", { className: "pw-truncate" }, p.name)),
+                        React.createElement(Hint, { label: p.name },
+                            React.createElement("button", { type: "button", className: "pw-main", "aria-expanded": !!level(p.id), onPointerDown: e => startDrag(e, p), onPointerMove: trackDrag, onPointerUp: endDrag, onPointerCancel: endDrag, onClick: () => setLevel(p.id, level(p.id) ? 0 : 1) },
+                                React.createElement(Mark, { project: p }),
+                                React.createElement("strong", { className: "pw-truncate" }, p.name))),
                         badges(rows, [p.id]),
                         React.createElement(Action, { label: (pinned ? '取消置顶 ' : '置顶 ') + p.name, icon: "pin", "aria-pressed": pinned, onClick: () => api.update({ action: 'move', id: p.id, pinned: !pinned }) }),
                         React.createElement(Action, { label: '编辑 ' + p.name, icon: "edit", onClick: () => api.edit(p) }),
@@ -774,7 +791,8 @@ window.__ModuleLoader__.load({
                         error && wide && React.createElement("button", { type: "button", className: "pw pw-error", onClick: reload },
                             error,
                             " \u00B7 \u91CD\u8BD5"),
-                        modal?.initial && React.createElement(Editor, { ...modal, api: api, workspaces: workspaces, close: close, save: (project, revision, hidden) => save({ project, revision, hidden }) }),
+                        modal?.initial && React.createElement(Dialog.Provider, { value: true },
+                            React.createElement(Editor, { ...modal, api: api, workspaces: workspaces, close: close, save: (project, revision, hidden) => save({ project, revision, hidden }) })),
                         modal?.folder && React.createElement(RemoveWorkspace, { folder: modal.folder, close: close, remove: async (id) => {
                                 if (data.projects.some(p => !p.archived && p.folders.includes(id)))
                                     throw Error('此工作区已加入项目');
@@ -808,7 +826,8 @@ window.__ModuleLoader__.load({
                             !archived.length ? React.createElement("small", null, "\u6682\u65E0\u5DF2\u5F52\u6863\u9879\u76EE") : React.createElement("div", { className: "pw-archives" }, archived.map(p => React.createElement("div", { className: "pw-choice", key: p.id },
                                 React.createElement(Mark, { project: p }),
                                 React.createElement("span", { className: "pw-fill" },
-                                    React.createElement("b", { title: p.name }, p.name),
+                                    React.createElement(Hint, { label: p.name, side: "top", onlyWhenClipped: true },
+                                        React.createElement("b", null, p.name)),
                                     React.createElement("small", null,
                                         p.folders.length,
                                         " \u4E2A\u6587\u4EF6\u5939")),
