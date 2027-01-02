@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const { createPortal } = require('react-dom')
-    const { useEffect, useState, useRef } = React
+    const { useEffect, useState, useRef, useSyncExternalStore } = React
     const css = /* CSS */
     const palette = ['#6366d9', '#397bdc', '#138b96', '#309468', '#d38a29', '#de6342', '#d14c88', '#9655cf', '#76839b','#b65c38','#128375','#bf4663']
     const emptyProject = (sessions = []) => ({ name: '', folders: [], primary: '', sessions, icon: 'folder',
@@ -470,7 +470,18 @@ window.__ModuleLoader__.load({
       return { has: id => ranks.has(id), compare: (a, b) => rank(a) - rank(b) }
     }
 
-    function Tree({ api, manager, sessions, workspaces, data, statuses, bindScrollerRef }) {
+    const noPanelSubscription = () => () => {}
+
+    // The layout keeps the current conversation selected while a global panel covers it.
+    // Hide our selection then too, matching the native session tree.
+    function usePanelActive(ctx) {
+      const info = ctx.layout?.panelInfo
+      return useSyncExternalStore(info ? info.subscribe : noPanelSubscription,
+        () => info ? info.getSnapshot().activePanelId !== null : false,
+        () => false)
+    }
+
+    function Tree({ api, manager, sessions, workspaces, data, statuses, bindScrollerRef, panelActive }) {
       const [filter, setFilter] = useState(null)
       const [levels, setLevels] = usePreference('levels', {})
       const [folds, setFolds] = usePreference('folds', {})
@@ -497,7 +508,7 @@ window.__ModuleLoader__.load({
       const folderPins = pinRanks(data.pinnedFolders)
       const loose = workspaces.items.filter(w => !assigned.has(w.workspaceId))
         .sort((a, b) => folderPins.compare(a.workspaceId, b.workspaceId))
-      const current = Object.values(sessions.byId).find(row => row.retainedBy?.mainView)?.id
+      const current = panelActive ? undefined : Object.values(sessions.byId).find(row => row.retainedBy?.mainView)?.id
       const hidden = new Set(workspaces.archivedSessionIds)
       const pinned = pinRanks(workspaces.pinnedSessionIds)
       const unavailable = id => !folders.has(id) || data.missing.includes(id)
@@ -943,7 +954,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'connection', 'workspaces', 'sessions', 'uiWorkspace', 'contextMenus', 'remote', 'remote.models'],
+      inject: ['slots', 'layout', 'connection', 'workspaces', 'sessions', 'uiWorkspace', 'contextMenus', 'remote', 'remote.models'],
       apply(ctx) {
         const connection = ctx.get('connection')
         const listeners = new Set()
@@ -1045,7 +1056,8 @@ window.__ModuleLoader__.load({
           const statuses = useSessionStatus(s => s)
           const { bindScrollerRef } = useSectionScroller()
           const { data, manager } = useStore()
-          return data && <Tree {...{ api, manager, workspaces, sessions, statuses, bindScrollerRef, data }}/>
+          const panelActive = usePanelActive(ctx)
+          return data && <Tree {...{ api, manager, workspaces, sessions, statuses, bindScrollerRef, data, panelActive }}/>
         }
 
         function Controls({ wide, useWorkspaces, useSessions }) {

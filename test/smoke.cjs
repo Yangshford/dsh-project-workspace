@@ -328,9 +328,12 @@ async function smoke() {
     await click('编辑 Atlas')
     if (process.env.PREVIEW) {
       await page.locator('.pw-choice small').evaluateAll(nodes => nodes.forEach(n => {
-        n.textContent = '~/Projects/Atlas/' + n.textContent.split('/').at(-1)
+        n.textContent = '~/Projects/Atlas/' + n.textContent.replace(/\\/g, '/').split('/').filter(Boolean).at(-1)
       }))
-      await page.locator('.pw-editor').screenshot({ path: join(process.env.PREVIEW,'editor.png') })
+      // Capture the full composited page: element screenshots miss the dialog's backdrop blur.
+      const editorBox = await page.locator('.pw-editor').boundingBox()
+      await delay(260)
+      await page.screenshot({ path: join(process.env.PREVIEW,'editor.png'), clip: editorBox })
     }
     await click('设为主目录')
     await page.getByRole('switch').click()
@@ -637,6 +640,20 @@ async function smoke() {
     assert.equal(await direct.locator('.pw-chat').count(), 1)
     assert.equal(await desktopFolder.locator('.pw-chat').filter({ hasText: '新标题' }).count(), 1)
     console.log('PASS direct sessions: create from session menu, searchable assign dialog, edit without folders, drag, unassign menu, drag back and grouped bucket')
+    // A global panel keeps the conversation retained, but our selected frame must clear like the native tree.
+    const selectedRow = desktopFolder.locator('.pw-chat').filter({ hasText: '新标题' }).first()
+    await selectedRow.click()
+    const currentRow = page.locator('.pw-chat').filter({ has: page.locator('.pw-session[aria-current="page"]') })
+    await currentRow.filter({ hasText: '新标题' }).waitFor({ state: 'visible' })
+    await click('自动化任务')
+    await page.locator('[data-global-panel]').waitFor({ state: 'visible' })
+    assert.equal(await currentRow.count(), 0)
+    assert.equal(await page.locator('.pw-session[aria-current="page"]').count(), 0)
+    assert.equal(await page.getByRole('button', { name: '自动化任务', exact: true }).getAttribute('aria-current'), 'page')
+    await selectedRow.click()
+    await currentRow.filter({ hasText: '新标题' }).waitFor({ state: 'visible' })
+    assert.equal(await page.getByRole('button', { name: '自动化任务', exact: true }).getAttribute('aria-current'), null)
+    console.log('PASS global panel clears the selected session frame and reopening restores it')
     await click('编辑 产品文稿')
     await click('归档项目')
     await click('移除工作区 notes')
