@@ -17,23 +17,31 @@ function modelRoute(value) {
 
 function readProject(input) {
   const { id, name, icon, color, pinned, shared, folders, primary, archived } = input
+  const sessions = input.sessions ?? []
   check(typeof id === 'string' && id.length <= 64 && id)
   check(typeof name === 'string' && name.trim() && name.length <= 60, '请输入项目名称（最多 60 个字符）')
   check(typeof icon === 'string' && icon.length <= 32 && icon.trim())
   check(/^#[a-f0-9]{6}$/i.test(color))
   check(typeof pinned === 'boolean' && typeof shared === 'boolean' && typeof archived === 'boolean')
-  check(Array.isArray(folders) && folders.length > 0 && folders.length <= 64, '每个项目需要 1 到 64 个文件夹')
+  check(Array.isArray(folders) && folders.length <= 64, '每个项目最多 64 个文件夹')
   check(folders.every(folder => typeof folder === 'string' && folder.length <= 128 && folder))
-  check(new Set(folders).size === folders.length && folders.includes(primary), '请选择有效的主目录')
-  return { id, name: name.trim(), icon, color, pinned, shared, folders, primary, archived, model: modelRoute(input.model) }
+  check(new Set(folders).size === folders.length, '同一文件夹只能添加一次')
+  check(folders.length ? folders.includes(primary) : primary === '', '请选择有效的主目录')
+  check(Array.isArray(sessions) && sessions.length <= 256 && sessions.every(id => typeof id === 'string' && id && id.length <= 128), '无效的会话')
+  check(new Set(sessions).size === sessions.length, '同一会话只能添加一次')
+  return { id, name: name.trim(), icon, color, pinned, shared: folders.length ? shared : false, folders, primary, sessions, archived, model: modelRoute(input.model) }
 }
 
 function readState(state) {
   check(Number.isSafeInteger(state.revision) && state.revision >= 0 && Array.isArray(state.projects))
   const projects = state.projects.map(readProject)
   check(new Set(projects.map(p => p.id)).size === projects.length)
-  const active = projects.filter(p => !p.archived).flatMap(p => p.folders)
-  check(new Set(active).size === active.length, '同一工作区只能加入一个启用中的项目')
+  const active = projects.filter(p => !p.archived)
+  check(active.every(p => p.folders.length || p.sessions.length), '启用的项目至少需要一个文件夹或单独会话')
+  const folders = active.flatMap(p => p.folders)
+  check(new Set(folders).size === folders.length, '同一工作区只能加入一个启用中的项目')
+  const sessions = active.flatMap(p => p.sessions)
+  check(new Set(sessions).size === sessions.length, '同一会话只能直接归入一个启用中的项目')
   const { enabled = true, hidden = [], pinnedFolders = [], workspaceModels = {} } = state
   check(typeof enabled === 'boolean' && Array.isArray(hidden) && hidden.every(id => typeof id === 'string'))
   check(Array.isArray(pinnedFolders) && pinnedFolders.every(id => typeof id === 'string' && id && id.length <= 128))
@@ -109,6 +117,20 @@ export function updatedState(state, request, registry) {
     projects.splice(index, 0, { ...project, pinned })
     return readState({ ...next, projects })
   }
+  if (request.action === 'assignSession') {
+    const { id, projectId } = request
+    check(typeof id === 'string' && id && id.length <= 128)
+    check(projectId == null || typeof projectId === 'string')
+    const target = projectId == null ? null : state.projects.find(p => p.id === projectId)
+    check(projectId == null || (target && !target.archived), '目标项目不可用')
+    const projects = state.projects.map(p => {
+      const sessions = p.sessions.filter(s => s !== id)
+      if (p === target) sessions.push(id)
+      // A project that only grouped sessions disappears once its last one leaves.
+      return sessions.length || p.folders.length || p.archived ? { ...p, sessions } : { ...p, sessions, archived: true }
+    })
+    return readState({ ...next, projects })
+  }
   const existing = state.projects.find(p => p.id === request.project.id)
   if (request.project.id != null) check(existing, '找不到这个项目')
   const project = readProject({ ...request.project, id: existing?.id ?? randomUUID() })
@@ -119,9 +141,18 @@ export function updatedState(state, request, registry) {
       check(!project.shared || parse(workspace.path).root !== workspace.path, '文件系统根目录不能开启共享写入')
     }
   }
+  // Directly owned sessions win over every other claim. An archived project
+  // keeps its list untouched so restoring it can still detect conflicts.
+  const claim = new Set(project.archived ? [] : project.sessions)
+  const projects = (existing ? state.projects.map(p => p === existing ? project : p) : [...state.projects, project])
+    .map(p => {
+      if (p === project || !p.sessions.some(id => claim.has(id))) return p
+      const sessions = p.sessions.filter(id => !claim.has(id))
+      // A session-only project that loses its last session is archived, not invalid.
+      return sessions.length || p.folders.length || p.archived ? { ...p, sessions } : { ...p, sessions, archived: true }
+    })
   return readState({
-    ...next, hidden: (request.hidden ?? state.hidden ?? []).filter(id => !project.folders.includes(id)),
-    projects: existing ? state.projects.map(p => p === existing ? project : p) : [...state.projects, project],
+    ...next, hidden: (request.hidden ?? state.hidden ?? []).filter(id => !project.folders.includes(id)), projects,
   })
 }
 
